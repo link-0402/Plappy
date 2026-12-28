@@ -233,7 +233,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     /// <summary>The files a role needs on someone's body, or why there are none.</summary>
     public (RoleFiles? Files, string Problem) FilesFor(AnimRole role, Race race, Race? partner)
     {
-        if (mods.Root is not { } root || mods.Mod(role.Mod) is not { } mod)
+        if (mods.Root is not { } root || mods.Mod(role) is not { } mod)
             return (null, $"The mod for {role.Name} isn't installed any more.");
         var current = YourCollection is { } collection ? penumbra.Options(collection, role.Mod) : null;
         try
@@ -317,7 +317,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             return new Refusal("Pick someone for every role.", Cause.Flaw);
         if (!penumbra.Ready)
             return new Refusal("Penumbra isn't running.", Cause.Passing);
-        if (animation.Roles.Find(role => mods.Mod(role.Mod) == null) is { } lost)
+        if (animation.Roles.Find(role => mods.Mod(role) == null) is { } lost)
             return Lacks($"The mod for {lost.Name} isn't installed any more.");
         // Whoever takes their place in the scene is someone else.
         if (!picks.OfType<CastPick.Actor>().All(Holds))

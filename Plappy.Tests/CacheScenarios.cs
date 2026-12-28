@@ -69,7 +69,7 @@ internal static class CacheScenarios
         cache.Save(file);
         Same(1, ScanCache.Load(file, root.ToUpperInvariant()).Mods.Count, "the same folder");
         Same(0, ScanCache.Load(file, root + "2").Mods.Count, "another mod folder");
-        File.WriteAllText(file, File.ReadAllText(file).Replace("\"Version\":1", "\"Version\":0"));
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"Version\":2", "\"Version\":0"));
         Same(0, ScanCache.Load(file, root).Mods.Count, "another version");
         File.WriteAllText(file, "not json");
         Same(0, ScanCache.Load(file, root).Mods.Count, "a damaged file");

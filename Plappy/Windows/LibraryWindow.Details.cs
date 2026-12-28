@@ -407,7 +407,7 @@ internal sealed partial class LibraryWindow
             }
             if (edit.Roles.Count < RoleGuess.MaxRoles && Chip.Draw("Add a role", "Add a role", false, icon: FontAwesomeIcon.UserPlus))
             {
-                edit.Roles.Add(new AnimRole { Name = $"Role {edit.Roles.Count + 1}", Mod = edit.Roles.LastOrDefault()?.Mod ?? string.Empty });
+                edit.Roles.Add(new AnimRole { Name = $"Role {edit.Roles.Count + 1}", Mod = edit.Roles.LastOrDefault()?.Mod ?? string.Empty, Entry = edit.Roles.LastOrDefault()?.Entry });
                 rolesFrom.Add(-1);
             }
         }
@@ -510,15 +510,15 @@ internal sealed partial class LibraryWindow
             return false;
 
         ImGui.SetNextItemWidth(-1);
-        var mod = mods.Mod(role.Mod);
+        var mod = mods.Mod(role);
         if (ImGui.BeginCombo("##mod", mod?.Name ?? (role.Mod.Length > 0 ? role.Mod : "Pick a mod"), ImGuiComboFlags.HeightLarge))
         {
             Ui.SearchBox("##mod-search", ref modSearch, "Search mods");
-            foreach (var each in library.All.SelectMany(each => each.Roles).Select(part => part.Mod).Distinct().Select(mods.Mod).OfType<ModData>()
+            foreach (var each in library.All.SelectMany(each => each.Roles).DistinctBy(part => part.From()).Select(mods.Mod).OfType<ModData>()
                          .Where(each => each.Name.Contains(modSearch, StringComparison.CurrentCultureIgnoreCase)).OrderBy(each => each.Name, StringComparer.CurrentCultureIgnoreCase).Take(60))
-                if (ImGui.Selectable($"{each.Name}##{each.Folder}", each.Folder == role.Mod))
+                if (ImGui.Selectable($"{each.Name}##{AnimRole.From(each.Folder, each.Entry?.Id)}", each.Folder == role.Mod && each.Entry?.Id == role.Entry))
                 {
-                    (role.Mod, role.Key) = (each.Folder, string.Empty);
+                    (role.Mod, role.Entry, role.Key) = (each.Folder, each.Entry?.Id, string.Empty);
                     (role.Variants, role.KeyByHand, role.Female) = ([], false, null);
                     role.Options.Clear();
                 }

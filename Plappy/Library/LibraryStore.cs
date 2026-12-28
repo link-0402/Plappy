@@ -315,7 +315,7 @@ internal sealed class LibraryStore(string path)
     private bool Holds(PairAnimation animation, string word)
     {
         return Has(animation.Name) || Has(animation.Source) || Has(animation.Author) || animation.Roles.Any(role => Has(role.Name) || role.Keys().Exists(key => Has(AnimPaths.Label(key))) ||
-            Has(role.Mod) || words.GetValueOrDefault(role.Mod) is { } mod && (Has(mod.Place) || mod.Options(role).Any(Has)));
+            Has(role.Mod) || words.GetValueOrDefault(role.From()) is { } mod && (Has(mod.Place) || mod.Options(role).Any(Has)));
 
         bool Has(string text) => text.Contains(word, StringComparison.CurrentCultureIgnoreCase);
     }

@@ -25,7 +25,7 @@ internal sealed record CachedMotion(FileStamp File, string? Motion);
 internal sealed class ScanCache
 {
     // Up when what is kept is read another way: how ModData parses, what tells a motion, which skeletons there are.
-    private const int Current = 1;
+    private const int Current = 2;
 
     private bool dirty;
 

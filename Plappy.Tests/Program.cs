@@ -37,6 +37,8 @@ Support.Run(PickupScenarios.SoloWords);
 Support.Run(PickupScenarios.OneEmote);
 Support.Run(PickupScenarios.EmotesPerPerson);
 Support.Run(PickupScenarios.Packs);
+Support.Run(PickupScenarios.NestedPacks);
+Support.Run(PickupScenarios.OtherPacks);
 Support.Run(PickupScenarios.ThreePeople);
 Support.Run(PickupScenarios.TwoMods);
 Support.Run(PickupScenarios.Variants);

@@ -11,6 +11,9 @@ internal sealed class AnimRole
     /// <summary>The mod's folder in Penumbra's directory.</summary>
     public string Mod { get; set; } = string.Empty;
 
+    /// <summary>For an animation of a pack, the id of the option that turns it on (<see cref="PackEntry"/>): the role has only that one's files. Else null.</summary>
+    public string? Entry { get; set; }
+
     /// <summary>The timeline that plays on, without its part: <c>emote/s_pose01</c>.</summary>
     public string Key { get; set; } = string.Empty;
 
@@ -39,10 +42,15 @@ internal sealed class AnimRole
 
     public AnimRole Clone() => new()
     {
-        Name = Name, Mod = Mod, Key = Key, Left = Left, Up = Up, Forward = Forward, Turn = Turn, FacingByHand = FacingByHand, Lead = Lead,
+        Name = Name, Mod = Mod, Entry = Entry, Key = Key, Left = Left, Up = Up, Forward = Forward, Turn = Turn, FacingByHand = FacingByHand, Lead = Lead,
         Options = Options.ToDictionary(pair => pair.Key, pair => pair.Value.ToList()),
         Variants = [.. Variants], KeyByHand = KeyByHand, Female = Female,
     };
+
+    /// <summary>Its mod's folder, with the entry in a pack: what tells one source of files from another.</summary>
+    public string From() => From(Mod, Entry);
+
+    public static string From(string mod, string? entry) => entry == null ? mod : $"{mod}|{entry}";
 
     /// <summary>The timelines to choose from for whoever plays it, <see cref="Key"/> first.</summary>
     public List<string> Keys() => KeyByHand ? [Key] : [Key, .. Variants.Where(key => key != Key)];

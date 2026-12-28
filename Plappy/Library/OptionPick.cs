@@ -109,12 +109,13 @@ internal static partial class OptionPick
     /// <param name="file">The PAP's full path.</param>
     public static Dictionary<string, string> Extras(ModData mod, string root, string file)
     {
+        // In a pack, what the other animations have on by default isn't for this one.
+        mod = mod.Entries().Find(entry => entry.Groups.Any(group => group.Holders().Any(Holds))) ?? mod;
         var extra = new Dictionary<string, string>(StringComparer.Ordinal);
         ModOption? owner = null;
         ModGroup? ownerGroup = null;
         foreach (var group in mod.Groups)
-            if ((group.Kind == GroupKind.Combining ? group.Containers : group.Options).FirstOrDefault(option =>
-                    option.Files.Any(entry => string.Equals(Full(root, entry.Value), file, StringComparison.OrdinalIgnoreCase))) is { } found)
+            if ((group.Kind == GroupKind.Combining ? group.Containers : group.Options).FirstOrDefault(Holds) is { } found)
             {
                 (owner, ownerGroup) = (found, group);
                 break;
@@ -126,6 +127,8 @@ internal static partial class OptionPick
                 if (IsExtra(path))
                     extra.TryAdd(path, Full(root, local));
         return extra;
+
+        bool Holds(ModOption option) => option.Files.Any(entry => string.Equals(Full(root, entry.Value), file, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The groups that choose this role's clip, for the editor's pickers.</summary>

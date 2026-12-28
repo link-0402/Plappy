@@ -74,7 +74,31 @@ internal static partial class RoleGuess
     [GeneratedRegex(@"\b(?:(?:(?:no|without|with|w o|w) ?)?(?:sounds?|sfx|audio|voices?|va|moans?|noises?)(?: (?:on|off|muted|disabled))?|silent|silenced|soundless|muted?)\b(?<number> \d+$)?")]
     private static partial Regex SoundWord();
 
-    private static bool NamesRole(string option) => option.Length < 60 && RoleWord().Matches(option).Any(word => !PlaceWord().IsMatch(word.Value));
+    // What tells versions of one animation apart, or only says where or how it plays: no title is made of these.
+    [GeneratedRegex(@"\b(slow\w*|med|medium|mid|fast\w*|quick\w*|speed\w*|low|high|small\w*|short\w*|long\w*|light|heavy|height|size|scale\w*|bases?|based|options?|toggles?|select|version|alt|alternat\w*|default|core|all|other|more|races?|" +
+        @"loop\w*|start|end|poses?|cpose|sit\w*|gsit|csit|ground\w*|chair\w*|doze|bed|bench|stand\w*|idle\w*|on|off|yes|no|not?|none|with|without|and|or|for|the|a|x|vs|bulge|enabled?|mf|fm|expressions?|faces?|smile|smirk|eyes?|ears?|tail|arms?|hands?|legs?|anim\w*)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DetailWord();
+
+    /// <summary>What a name says besides bodies, roles, sounds, sizes and emotes: "Lap Dog", and nothing for "F Miqo'te" or "Top, fast".</summary>
+    public static string Title(string name)
+    {
+        // Some have the whole title in brackets.
+        return Bracketed().Replace(name, " ") is var plain && plain.Any(char.IsLetter) ? Of(plain) : Of(name);
+
+        static string Of(string text) => string.Join(' ', Words(DetailWord().Replace(SoundWord().Replace(Words(RoleWord().Replace(text.Replace("'", ""), " ")), " "), " ")).Split(' ')
+            .Where(word => word.Length > 1 && !word.All(char.IsDigit) && !OptionPick.IsBody(word)));
+    }
+
+    /// <summary>The one side a name is for ("Lap Dog Top"), or null, as for both ("Lap Dog [Dom&amp;Sub]").</summary>
+    public static string? Side(string name) => Said(name) is { Side: true } side ? side.Word : null;
+
+    /// <summary>A name without the side it is for.</summary>
+    public static string WithoutSide(string name) => Empty().Replace(SideWord().Replace(name, ""), "").Trim(' ', '-', ',', ':', '/') is { Length: > 0 } rest ? rest : name;
+
+    [GeneratedRegex(@"\(\s*\)|\[\s*\]|(?<=\s)\s+")]
+    private static partial Regex Empty();
+
+    public static bool NamesRole(string option) => option.Length < 60 && RoleWord().Matches(option).Any(word => !PlaceWord().IsMatch(word.Value));
 
     public static bool IsOff(string option) => option.Length == 0 || OffName().IsMatch(option);
 
@@ -86,6 +110,21 @@ internal static partial class RoleGuess
     /// <param name="content">What tells one of the mod's files from another by what is in it; without it, their paths do.</param>
     public static List<PairAnimation> Find(ModData mod, PeopleHint? hint = null, Func<string, string?>? content = null)
     {
+        // A pack is as many mods as it has animations, and one more of what is in none of them.
+        var entries = mod.Entries();
+        return entries.Count == 0 ? Guess(mod, hint, content) : [.. entries.SelectMany(entry => Guess(entry, HintOf(entry, hint), content)), .. Guess(mod.Without(entries), hint, content)];
+    }
+
+    /// <summary>
+    /// An animation of a pack can say by its group ("Pairs") or by both sides in its name ("[Dom&amp;Sub] Glomp") that it is for partners. How many
+    /// differs from one to the next, so a folder's number doesn't count.
+    /// </summary>
+    private static PeopleHint? HintOf(ModData entry, PeopleHint? hint) =>
+        hint is { Paired: false } ? hint
+        : hint != null || PairedName().IsMatch(entry.Entry!.Category) || SideWord().Matches(entry.Name).Select(IsFirst).Distinct().Count() > 1 ? PeopleHint.Holding(0) : null;
+
+    private static List<PairAnimation> Guess(ModData mod, PeopleHint? hint, Func<string, string?>? content)
+    {
         var parts = new List<Part> { Of(null, mod.Default) };
         foreach (var group in mod.Groups)
             foreach (var option in group.Kind == GroupKind.Combining ? group.Containers : group.Options)
@@ -96,9 +135,9 @@ internal static partial class RoleGuess
             return [];
 
         var paired = hint?.Paired ?? (PairedName().IsMatch(mod.Name) ||
-                     parts.Any(part => part.Group is { } group && (NamesRole(part.Option.Name) || RoleGroup().Matches(group.Name).Any(word => word.Index == 0 || !word.Value.Equals("position", StringComparison.OrdinalIgnoreCase)))) ||
+                     parts.Any(part => part.Group is { } group && (NamesRole(part.Option.Name) || RoleGroup().Matches(group.Shown()).Any(word => word.Index == 0 || !word.Value.Equals("position", StringComparison.OrdinalIgnoreCase)))) ||
                      // A group for each role: "Giver", "Receiver".
-                     parts.Select(part => part.Group?.Name).OfType<string>().Distinct().Count(NamesRole) > 1);
+                     parts.Select(part => part.Group?.Shown()).OfType<string>().Distinct().Count(NamesRole) > 1);
         var people = hint?.People ?? 0;
         // One motion on several emotes, with no word of who does what, is one person's to do on any of them, whatever the folder says.
         if (all.Count > 1 && content != null && Labels(parts).Count == 0 && OneMotion(parts, all, content))
@@ -115,7 +154,7 @@ internal static partial class RoleGuess
         var covered = found.SelectMany(animation => animation.Roles).SelectMany(role => role.Variants.Append(role.Key)).ToHashSet();
         found = [.. found, .. all.Where(key => whole.Contains(key) && !covered.Contains(key)).Select(key => Alone(mod, parts, key, all.Count > 1))];
         // A mod with no role but one is only half of a pair when more than a word in its options says so: an idle has "Position A" too.
-        var half = hint != null || PairedName().IsMatch(mod.Name) || SideWord().IsMatch(mod.Name) || mod.Groups.Any(group => ActorGroup().IsMatch(group.Name));
+        var half = hint != null || PairedName().IsMatch(mod.Name) || SideWord().IsMatch(mod.Name) || mod.Groups.Any(group => ActorGroup().IsMatch(group.Shown()));
         foreach (var animation in found)
             // One that is left over beside whole ones isn't half of a pair.
             animation.Paired = paired && (animation.Roles.Count > 1 || half && found.TrueForAll(other => other.Roles.Count == 1));
@@ -129,7 +168,7 @@ internal static partial class RoleGuess
     }
 
     private static PairAnimation Alone(ModData mod, List<Part> parts, string key, bool named) =>
-        Make(mod, named ? AnimPaths.Label(key) : null, key, [Role(mod, On(parts, [key]).Select(part => part.Group == null ? null : Said(part.Group.Name)?.Word).OfType<string>().Distinct().ToList() is [var word] ? word : AnimPaths.Label(key), key)]);
+        Make(mod, named ? AnimPaths.Label(key) : null, key, [Role(mod, On(parts, [key]).Select(part => part.Group == null ? null : Said(part.Group.Shown())?.Word).OfType<string>().Distinct().ToList() is [var word] ? word : AnimPaths.Label(key), key)]);
 
     private const int SideKinds = 6, MostMatches = 12;
 
@@ -224,7 +263,7 @@ internal static partial class RoleGuess
     {
         if (part.Group == null)
             return null;
-        var group = Said(part.Group.Name) is { } told && !IsPerson(told.Word) ? told : ((string Word, bool Side)?)null;
+        var group = Said(part.Group.Shown()) is { } told && !IsPerson(told.Word) ? told : ((string Word, bool Side)?)null;
         if (part.Whole || Said(part.Option.Name) is not { } own || IsPerson(own.Word))
             return group?.Word;
         // "Arms Held Back" is a place, "[Top]" a side.
@@ -343,7 +382,7 @@ internal static partial class RoleGuess
         // One role per emote.
         if (sets is [var only] && only.Rows!.Count == all.Count)
             return Keyed(mod, parts, all, all.Count);
-        return [.. sets.SelectMany(set => Rows(mod, sets.Count > 1 ? set.Group.Name : null, parts, set.Rows!))];
+        return [.. sets.SelectMany(set => Rows(mod, sets.Count > 1 ? set.Group.Shown() : null, parts, set.Rows!))];
     }
 
     /// <summary>More emotes than people, but as many roles in the names or groups as people: the emotes of one are its variants.</summary>
@@ -359,7 +398,7 @@ internal static partial class RoleGuess
         var rows = new List<(string Name, List<string> Keys)>();
         foreach (var group in parts.GroupBy(part => part.Group!))
         {
-            var (name, keys) = (Bracketed().Replace(group.Key.Name, " ").Trim(), KeysOf(group));
+            var (name, keys) = (Bracketed().Replace(group.Key.Shown(), " ").Trim(), KeysOf(group));
             foreach (var row in rows.Where(row => row.Keys.Intersect(keys).Any()).ToList())
             {
                 rows.Remove(row);
@@ -460,11 +499,11 @@ internal static partial class RoleGuess
     {
         var groups = parts.Where(part => part.Group != null).GroupBy(part => part.Group!).Select(group => (Group: group.Key, Keys: KeysOf(group))).ToList();
         if (groups.Count is < 2 or > MaxRoles || groups.SelectMany(group => group.Keys).GroupBy(key => key).Any(key => key.Count() > 1) ||
-            groups.Any(group => !RoleWord().IsMatch(group.Group.Name)))
+            groups.Any(group => !RoleWord().IsMatch(group.Group.Shown())))
             return null;
-        var rows = groups.Select(group => (Name: RoleName(group.Group.Name), group.Keys)).ToList();
+        var rows = groups.Select(group => (Name: RoleName(group.Group.Shown()), group.Keys)).ToList();
         if (rows.DistinctBy(row => row.Name).Count() < rows.Count)
-            rows = [.. groups.Select(group => (Bracketed().Replace(group.Group.Name, " ").Trim(), group.Keys))];
+            rows = [.. groups.Select(group => (Bracketed().Replace(group.Group.Shown(), " ").Trim(), group.Keys))];
         if (KeysOf(parts).Except(rows.SelectMany(row => row.Keys)).ToList() is { Count: > 0 } others && rows.Count < (people > 0 ? people : MaxRoles))
             rows.Add(($"Role {rows.Count + 1}", others));
         return people > 0 && rows.Count != people ? null : Rows(mod, null, parts, rows);
@@ -505,7 +544,7 @@ internal static partial class RoleGuess
             var on = On(parts, [key]).Where(part => part.Group != null).ToList();
             var own = on.Select(part => part.Whole ? string.Empty : part.Option.Name).Distinct().ToList();
             return own.Count == 1 && !IsOff(own[0]) && RoleWord().IsMatch(own[0]) ? (Name: own[0], Longer: own[0])
-                : Labels(on) is [var label] ? (Name: label, Longer: on.Select(part => part.Group!.Name).Distinct().ToList() is [var group] ? group : label) : (Name: string.Empty, Longer: string.Empty);
+                : Labels(on) is [var label] ? (Name: label, Longer: on.Select(part => part.Group!.Shown()).Distinct().ToList() is [var group] ? group : label) : (Name: string.Empty, Longer: string.Empty);
         }).ToList();
         // "Giver" twice is told apart by the groups: "Giving (Vaginal)", "Giving (Blowjob)".
         return [.. told.Select((name, i) => Once(name.Name, other => other.Name) ? name.Name : Once(name.Longer, other => other.Longer) ? name.Longer : $"Role {i + 1}")];
@@ -597,10 +636,10 @@ internal static partial class RoleGuess
             if (Versions(mod, group.Key, options, key) is { } versions)
                 return versions;
             // "Back Actor: Female / Male" is one role with a version for each body.
-            if (Said(group.Key.Name) is { } said && !IsPerson(said.Word) && options.TrueForAll(name => SexOnly().IsMatch(Plain(name))))
+            if (Said(group.Key.Shown()) is { } said && !IsPerson(said.Word) && options.TrueForAll(name => SexOnly().IsMatch(Plain(name))))
                 continue;
             var roles = options.Where(name => RoleWord().IsMatch(name) || SexOnly().IsMatch(Plain(name))).ToList();
-            if ((RoleGroup().IsMatch(group.Key.Name) || RolesGroup().IsMatch(group.Key.Name)) && options.Count is >= 2 and <= MaxRoles)
+            if ((RoleGroup().IsMatch(group.Key.Shown()) || RolesGroup().IsMatch(group.Key.Shown())) && options.Count is >= 2 and <= MaxRoles)
                 roles = options;
             else if (roles.Count > 1 && roles.TrueForAll(name => RoleWord().IsMatch(name)) && roles.Select(RoleName).Distinct().ToList() is [not ("Person" or "Player" or "Partner" or "Actor")])
                 // The same word in each is no role ("Throwing it back", "Throwing it back slow"), unless it only says that they are people ("Tall person").
@@ -675,7 +714,7 @@ internal static partial class RoleGuess
     private static List<PairAnimation> OwnGroups(ModData mod, List<Part> parts, string key)
     {
         var groups = parts.Select(part => part.Group).OfType<ModGroup>().Where(group => group.Kind != GroupKind.Combining).Distinct()
-            .Select(group => (Group: group, Role: GroupRole(group.Name))).Where(row => row.Role != null).ToList();
+            .Select(group => (Group: group, Role: GroupRole(group.Shown()))).Where(row => row.Role != null).ToList();
         var roles = groups.Select(row => row.Role!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (roles.Count is < 2 or > MaxRoles)
             return [];
@@ -704,13 +743,13 @@ internal static partial class RoleGuess
 
     private static string Capital(string word) => char.ToUpperInvariant(word[0]) + word[1..].ToLowerInvariant();
 
-    private static AnimRole Role(ModData mod, string name, string key) => new() { Name = name, Mod = mod.Folder, Key = key };
+    private static AnimRole Role(ModData mod, string name, string key) => new() { Name = name, Mod = mod.Folder, Entry = mod.Entry?.Id, Key = key };
 
     private static PairAnimation Make(ModData mod, string? part, string id, List<AnimRole> roles) => new()
     {
-        Id = $"{mod.Folder}|{id}",
+        Id = $"{AnimRole.From(mod.Folder, mod.Entry?.Id)}|{id}",
         Name = part == null ? mod.Name : $"{mod.Name}: {part}",
-        Source = mod.Name,
+        Source = mod.Entry?.Pack ?? mod.Name,
         Author = mod.Author,
         Roles = roles,
     };
