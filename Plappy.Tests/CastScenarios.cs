@@ -33,6 +33,12 @@ internal static class CastScenarios
         for (var i = 0; i < 20; i++)
             files = RecentFiles.With(files, $@"C:\Looks\{i}.mcdf");
         Check(files.Count == RecentFiles.Most && files[0] == @"C:\Looks\19.mcdf" && files[^1] == @"C:\Looks\12.mcdf", "the oldest go");
+
+        var existing = typeof(CastScenarios).Assembly.Location;
+        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.mcdf");
+        files = [missing, existing, missing + ".old"];
+        Check(RecentFiles.RemoveMissing(files) && files.SequenceEqual([existing]), "only existing files remain");
+        Check(!RecentFiles.RemoveMissing(files), "opening again needs no save");
     }
 
     public static void Seats()

@@ -18,8 +18,6 @@ internal sealed partial class LibraryWindow
     private bool onScreen;
     // Whether the picks are from GPose.
     private bool pickedPosed;
-    // The recent files that are gone, looked up as the list opens.
-    private List<string> goneFiles = [];
 
     private static CastPick DefaultPartner => new CastPick.New(new CastSource(CastKind.You));
 
@@ -97,8 +95,6 @@ internal sealed partial class LibraryWindow
     {
         if (!ImGui.BeginCombo("##who", PickName(picks[role]), ImGuiComboFlags.HeightLarge))
             return;
-        if (ImGui.IsWindowAppearing())
-            goneFiles = [.. config.RecentMcdf.Where(file => !File.Exists(file))];
         if (ImGui.Selectable("You", picks[role] is CastPick.You))
             Take(role, new CastPick.You());
 
@@ -137,12 +133,11 @@ internal sealed partial class LibraryWindow
             Add(preset.Name, new CastSource(CastKind.Preset, preset.Id));
         foreach (var preset in presets.Others)
             Add($"{preset.Name} (Instant Edit)", new CastSource(CastKind.Preset, preset.Id));
-        foreach (var file in config.RecentMcdf.ToList())
-        {
-            var gone = goneFiles.Contains(file);
-            if (Add(Path.GetFileName(file), new CastSource(CastKind.Mcdf, File: file), gone ? $"{file}\nThis file is gone." : file, !gone))
+        if (ImGui.IsWindowAppearing() && RecentFiles.RemoveMissing(config.RecentMcdf))
+            saveConfig();
+        foreach (var file in config.RecentMcdf)
+            if (Add(Path.GetFileName(file), new CastSource(CastKind.Mcdf, File: file), file))
                 Remember(file);
-        }
         if (ImGui.Selectable("MCDF file…"))
             dialogs.OpenFileDialog("Pick an MCDF file", "MCDF files{.mcdf}", (ok, file) =>
             {
@@ -155,15 +150,11 @@ internal sealed partial class LibraryWindow
         if (ImGui.Selectable("Edit presets…"))
             openSettings();
 
-        bool Add(string label, CastSource source, string? help = null, bool enabled = true)
+        bool Add(string label, CastSource source, string? help = null)
         {
-            var clicked = false;
-            using (Ui.Disabled(!enabled))
-                if (ImGui.Selectable($"{label}##{source.Kind}{source.Preset}{source.File}", on(source)))
-                {
-                    take(source);
-                    clicked = true;
-                }
+            var clicked = ImGui.Selectable($"{label}##{source.Kind}{source.Preset}{source.File}", on(source));
+            if (clicked)
+                take(source);
             if (help != null)
                 Ui.Tooltip(help);
             return clicked;
@@ -221,8 +212,6 @@ internal sealed partial class LibraryWindow
         using (Ui.Disabled(cast.Problem != null || director.Unable != null))
             if (ImGui.BeginCombo("##add", "Add a partner", ImGuiComboFlags.HeightLarge))
             {
-                if (ImGui.IsWindowAppearing())
-                    goneFiles = [.. config.RecentMcdf.Where(file => !File.Exists(file))];
                 DrawSources(_ => false, AddPartner, AddPartner);
                 ImGui.EndCombo();
             }
