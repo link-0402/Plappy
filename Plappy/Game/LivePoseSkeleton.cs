@@ -14,7 +14,7 @@ namespace Plappy.Game;
 /// <summary>Addresses are compared only. All native objects are looked up again on the current frame.</summary>
 internal readonly record struct LivePoseIdentity(ushort Index, ulong ObjectId, nint Actor, nint Draw, nint Render, nint Pose, nint Rig, uint Resource, int Count);
 
-internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3 Position, Matrix4x4 World, Vector3 Scale);
+internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3 Position, Matrix4x4 World, Quaternion Rotation);
 
 /// <summary>Model is borrowed until the next ReadPose. Copy it before handing it to a worker.</summary>
 internal readonly record struct LiveHandPose(LivePoseIdentity Identity, PoseRig Rig, MotionTransform[] Model, Matrix4x4 World);
@@ -63,8 +63,74 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
             return null;
         var translation = model[index].Translation;
         var at = Vector3.Transform(new Vector3(translation.X, translation.Y, translation.Z), world);
-        var scale = model[index].Scale;
-        return float.IsFinite(at.LengthSquared()) ? new LivePosePoint(identity, at, world, new(scale.X, scale.Y, scale.Z)) : null;
+        var joint = Transform(model[index]);
+        if (!float.IsFinite(at.LengthSquared()) || !LivePoseLimb.Valid(joint) ||
+            !Matrix4x4.Decompose(world, out _, out var root, out _))
+            return null;
+        return new LivePosePoint(identity, at, world, Quaternion.Normalize(root * joint.Rotation));
+    }
+
+    private sealed class Section
+    {
+        public LivePoseIdentity Identity;
+        public readonly List<(int Dot, int Joint, int Parent)> Links = [];
+    }
+
+    private IReadOnlyList<LivePoseBone>? catalog;
+    private readonly Dictionary<int, Section> sections = [];
+    private readonly Dictionary<(int Partial, string Name), int> dots = [];
+
+    // Keep only indices across frames. Reacquire each partial once per frame, even after a redraw.
+    public void Sample(IReadOnlyList<LivePoseBone> bones, Vector3[] positions, int[] parents)
+    {
+        if (!ReferenceEquals(bones, catalog))
+        {
+            sections.Clear();
+            dots.Clear();
+            for (var i = 0; i < bones.Count; i++)
+            {
+                var bone = bones[i];
+                dots[(bone.Partial, bone.Name)] = i;
+                if (!sections.ContainsKey(bone.Partial))
+                    sections.Add(bone.Partial, new Section());
+            }
+            catalog = bones;
+        }
+        Array.Fill(positions, new Vector3(float.NaN));
+        Array.Fill(parents, -1);
+        foreach (var (partial, section) in sections)
+        {
+            var pose = Find(out var identity, out var world, partial);
+            if (pose == null)
+                continue;
+            if (section.Identity != identity)
+            {
+                section.Links.Clear();
+                var rig = pose->Skeleton;
+                for (var i = 0; i < identity.Count; i++)
+                {
+                    if (rig->Bones[i].Name.String is not { } key || !dots.TryGetValue((partial, key), out var dot))
+                        continue;
+                    var parent = rig->ParentIndices[i];
+                    var link = -1;
+                    if (parent >= 0 && parent < i && rig->Bones[parent].Name.String is { } name)
+                    {
+                        link = dots.GetValueOrDefault((partial, name), dots.GetValueOrDefault((0, name), -1));
+                    }
+                    section.Links.Add((dot, i, link));
+                }
+                section.Identity = identity;
+            }
+            var model = Models(pose, identity.Count);
+            if (model == null)
+                continue;
+            foreach (var (dot, joint, parent) in section.Links)
+            {
+                var p = model[joint].Translation;
+                positions[dot] = Vector3.Transform(new Vector3(p.X, p.Y, p.Z), world);
+                parents[dot] = parent;
+            }
+        }
     }
 
     public LivePoseLimb? Capture(string bone, LivePoseIdentity expected)

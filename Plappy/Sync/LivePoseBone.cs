@@ -47,18 +47,14 @@ internal static class LivePoseCatalog
     }
 }
 
-/// <summary>Heels adds position and scale in model space and post-multiplies the rotation.</summary>
-internal readonly record struct LivePoseDelta(Vector3 Position, Quaternion Rotation, Vector3 Scale)
+internal static class LivePoseRotation
 {
-    public static LivePoseDelta? Create(Vector3 position, Vector3 degrees, Vector3 scale, Vector3 initialScale)
+    // Heels post-multiplies the joint. Compare with mouse-down so the moving clip is never baked in.
+    public static Quaternion? Delta(Quaternion start, Matrix4x4 dragged)
     {
-        var result = initialScale + scale;
-        if (!float.IsFinite(position.LengthSquared()) || !float.IsFinite(degrees.LengthSquared()) ||
-            !float.IsFinite(result.LengthSquared()) || !float.IsFinite(scale.LengthSquared()) ||
-            scale.X != 0 && result.X <= 0 || scale.Y != 0 && result.Y <= 0 || scale.Z != 0 && result.Z <= 0)
+        if (!Matrix4x4.Decompose(dragged, out _, out var current, out _))
             return null;
-        var radians = degrees * (MathF.PI / 180);
-        var turn = Quaternion.CreateFromYawPitchRoll(radians.Y, radians.X, radians.Z);
-        return new LivePoseDelta(position, Quaternion.Normalize(turn), scale);
+        var turn = Quaternion.Conjugate(start) * current;
+        return turn.LengthSquared() is > .000001f and < float.PositiveInfinity ? Quaternion.Normalize(turn) : null;
     }
 }

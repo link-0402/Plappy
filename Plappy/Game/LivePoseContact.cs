@@ -30,7 +30,7 @@ internal sealed record FittedHand(LivePoseIdentity Owner, PoseRig Rig, LiveConta
 internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton skeleton, HeelsPoseEditor editor,
     IObjectTable objects, ITargetManager targets, IClientState client, Director director, Cast cast, IPluginLog log)
 {
-    private sealed record Selection(string Hand, ContactActor Actor, LivePoseIdentity Owner, int? Run, LiveContactBody Body);
+    private sealed record Selection(string Hand, ContactActor Actor, LivePoseIdentity Owner, int Session, LiveContactBody Body);
     private sealed record Held(Selection Selection, LiveContactAnchor Anchor, LiveHandContact Fit)
     {
         public bool Reaching { get; set; }
@@ -97,7 +97,7 @@ internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton
             return;
         }
         var body = held.Values.FirstOrDefault(h => h.Selection.Actor == actor)?.Selection.Body ?? new LiveContactBody(capture);
-        picking = new Selection(hand, actor, point.Identity, director.Active ? director.Run : null, body);
+        picking = new Selection(hand, actor, point.Identity, director.PoseSession, body);
         pickStarted = Environment.TickCount64;
         cancel = new CancellationTokenSource();
     }
@@ -209,7 +209,7 @@ internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton
     }
 
     private bool Valid(Selection item) => !client.IsGPosing && Present(item.Actor) &&
-        (item.Run == null || director.Active && director.Run == item.Run);
+        item.Session == director.PoseSession;
 
     private static readonly string[] Hands = [PinChains.HandL, PinChains.HandR];
 

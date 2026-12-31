@@ -73,7 +73,8 @@ public sealed class Plugin : IDalamudPlugin
         var presets = new PresetBook(Path.Combine(folder, "partner-presets.json"), Path.Combine(folder, "..", "InstantEdit", "partner-presets.json"));
         var sizes = new SizesLink(pi, log);
         cast = new Cast(config, presets, new PartnerSpawner(client, conditions, interop, log), penumbra, mods, glamourer, sizes, player, objects, client, log);
-        director = new Director(config, store, book, penumbra, mods, slappy, heels, cast, player, new GroundSit(book, penumbra, data, log), moveKeys, objects, client, conditions, log);
+        poseEditor = new HeelsPoseEditor(pi, objects, log);
+        director = new Director(config, store, book, penumbra, mods, slappy, heels, cast, player, new GroundSit(book, penumbra, data, log), moveKeys, poseEditor, objects, client, conditions, log);
         wires = new WireMaker(Path.Combine(folder, "wireframes"), director, penumbra, mods, data, player, log);
         pictures = new Pictures(Path.Combine(folder, "pictures"), textures);
         job = new PictureJob(config, director, wires, player, pictures, store, gui, textures, readback, client, log);
@@ -84,12 +85,11 @@ public sealed class Plugin : IDalamudPlugin
         Hearts.Load(textures);
         settings = new SettingsWindow(config, Save, mods.Changed, () => mods.Folders, glamourer, slappy, heels,
             new PresetEditor(presets, cast, penumbra, glamourer, sizes, () => objects.LocalPlayer?.Name.TextValue));
-        poseEditor = new HeelsPoseEditor(pi, objects, log);
         var skeleton = new LivePoseSkeleton(objects);
         var capture = new Ape.Game.CharacterCapture(pi, data, log);
         handContact = new LivePoseContact(capture, skeleton, poseEditor, objects, targets, client, director, cast, log);
         sharedHands = new SharedHandContact(capture, director, handContact, skeleton, poseEditor, log);
-        position = new PositionWindow(director, new LivePosePanel(poseEditor, skeleton, handContact, () => client.IsGPosing));
+        position = new PositionWindow(director, new LivePosePanel(poseEditor, skeleton, handContact, director, () => client.IsGPosing));
         var changelog = new ChangelogWindow();
         var control = new QueueControl(queue, playlists, store, director);
         var panel = new SlappyPanel(director, slappy);
@@ -162,6 +162,7 @@ public sealed class Plugin : IDalamudPlugin
             mods.Tick();
             director.ObserveMoveLoop();
             director.Tick();
+            poseEditor.Tick();
             handContact.Tick();
             sharedHands.Tick();
             queue.Tick();
@@ -192,8 +193,7 @@ public sealed class Plugin : IDalamudPlugin
         host.Draw -= windows.Draw;
         sharedHands.Stop();
         handContact.Stop();
-        if (poseEditor.End() is { } problem)
-            log.Warning("Finishing the active LivePose edit: {Problem}", problem);
+        poseEditor.Reset();
         windows.RemoveAllWindows();
         Hearts.Dispose();
         job.Dispose();

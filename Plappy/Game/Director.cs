@@ -14,7 +14,7 @@ namespace Plappy.Game;
 /// first who moves. Framework thread only.
 /// </summary>
 internal sealed unsafe partial class Director(Configuration config, LibraryStore library, EmoteBook book, PenumbraLink penumbra, ModLibrary mods, SlappyLink slappy, HeelsLink heels, Cast cast,
-    ActorPlayer player, GroundSit ground, MoveKeys keys, IObjectTable objects, IClientState client, ICondition conditions, IPluginLog log)
+    ActorPlayer player, GroundSit ground, MoveKeys keys, HeelsPoseEditor poseEditor, IObjectTable objects, IClientState client, ICondition conditions, IPluginLog log)
 {
     private enum Kind
     {
@@ -720,6 +720,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
 
     private void Start(Kind how, string title)
     {
+        EndPose();
         Run++;
         switching = null;
         carry.Begin(Now);
@@ -978,6 +979,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (beginning)
         {
             startedOn = true;
+            poseEditor.Reset(SavedTurns());
             Say(string.Empty);
         }
         // It goes on without them here. Not before the start, whose own messages would go over it.
@@ -1462,6 +1464,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     private void Finish(string status, bool problem = false, string? tell = null, bool over = false, Cause cause = Cause.User, bool owe = false, bool follows = false)
     {
         keys.SetLock(false);
+        EndPose();
         if (stage == null && casting == null)
         {
             if (!owe)

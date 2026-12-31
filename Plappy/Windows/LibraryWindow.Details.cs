@@ -278,17 +278,14 @@ internal sealed partial class LibraryWindow
             return;
         ImGui.Spacing();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Your position is saved");
+        ImGui.TextUnformatted(kept.Poses.Any(p => p.Role == myRole && p.Placement != PosePlacement.Cast)
+            ? "Position and pose saved" : "Your position is saved");
         Ui.Tooltip(kept.Offsets.ContainsKey(myRole)
             ? kept.Spots.ContainsKey(myRole) ? "For when you start it, and for when you join someone." : "For when you play it alone or start it."
             : "For when you join someone who starts it.");
         ImGui.SameLine();
         if (Ui.GhostIconButton("forget-position", FontAwesomeIcon.Trash, "Forget it"))
-            Save(() => library.Edit(animation.Id, note =>
-            {
-                note.Offsets.Remove(myRole);
-                note.Spots.Remove(myRole);
-            }));
+            Save(() => library.Edit(animation.Id, note => note.ForgetPersonalPlaces(myRole)));
     }
 
     private void DrawPlayButtons(PairAnimation animation, PlayRequest request, DpsPlan? plan)

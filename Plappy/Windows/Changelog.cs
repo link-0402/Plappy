@@ -15,7 +15,8 @@ internal static class Changelog
     [
         new("1.1.3",
         [
-            Highlight("Search LivePose for any character bone to move, rotate or scale it while an animation plays. APE can also bend an arm or leg as you move a hand or foot."),
+            Highlight("LivePose opens in Reach. Drag or rotate hands and feet, or select a joint on the Bones overlay to rotate it."),
+            Entry("Pose edits clear when playback ends. Save pose with placement brings them back only when you play that role through Plappy."),
             Highlight("Use Place hand on body in LivePose to hold a hand against a moving spot on your character, a Plappy partner, or your target. Each hand can hold a separate spot."),
             Entry("Plappy leaves the previous seat when starting an emote that requires standing."),
             Entry("Simple Heels movement is kept when local looping playback takes over after a redraw."),

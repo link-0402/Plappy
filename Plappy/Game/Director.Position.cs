@@ -34,15 +34,31 @@ internal sealed unsafe partial class Director
 
     public MoveLoop LocalLoop { get; } = new();
     private Vector3? localSeat;
+    private (ushort Body, ushort Upper, bool GPose) lastPose;
+    public int PoseSession { get; private set; }
+
+    private void EndPose()
+    {
+        PoseSession++;
+        poseEditor.Reset();
+    }
 
     /// <summary>Watch even with the UI hidden. The game's own loop survives a missing draw object during a redraw.</summary>
     public void ObserveMoveLoop()
     {
         var (mode, param, pose) = player.Loop(0);
         var seated = mode == CharacterModes.InPositionLoop;
-        if (LocalLoop.Observe(seated || mode == CharacterModes.EmoteLoop ? (seated, param, pose) : null,
-                Active && YouPlay && stage?.You?.Detour == null))
+        var changed = LocalLoop.Observe(seated || mode == CharacterModes.EmoteLoop ? (seated, param, pose) : null,
+            Active && YouPlay && stage?.You?.Detour == null);
+        if (changed)
             localSeat = null;
+        // A standalone LivePose edit can also belong to a one-shot emote outside Plappy.
+        var actor = player.At(0);
+        var now = actor == null ? default : (actor->Timeline.TimelineSequencer.GetSlotTimeline(0u),
+            actor->Timeline.TimelineSequencer.GetSlotTimeline(1u), client.IsGPosing);
+        if (!Active && (changed || lastPose != now))
+            EndPose();
+        lastPose = now;
     }
 
     public bool CanMoveSelf => !client.IsGPosing && objects.LocalPlayer != null && OwnMoveProblem == null;
@@ -232,17 +248,25 @@ internal sealed unsafe partial class Director
     }
 
     /// <summary>Keeps where you are now with the animation, for your role.</summary>
-    public void SavePosition()
+    public void SavePosition() => SavePosition(null);
+
+    private bool SavePosition(List<SavedBoneTurn>? turns)
     {
         if (!CanSave || entry is not { } playing || Stage.Place(player.At(0), out var yaw) == null)
-            return;
+            return false;
         Placement place;
         if (Joined)
             place = stage!.You!.Place.On(playing.Host);
         else
             place = OwnOffset(stage!.You!, yaw);
-        library.Edit(playing.Id, note => (Joined ? note.Spots : note.Offsets)[playing.Role] = place);
+        library.Edit(playing.Id, note =>
+        {
+            (Joined ? note.Spots : note.Offsets)[playing.Role] = place;
+            if (turns != null)
+                note.KeepPose(OwnPlacement, playing.Role, turns);
+        });
         library.Save();
+        return true;
     }
 
     // As the game draws you, including anything set in Simple Heels' own window.
@@ -259,7 +283,11 @@ internal sealed unsafe partial class Director
     {
         if (entry is not { } playing)
             return;
-        library.Edit(playing.Id, note => (Joined ? note.Spots : note.Offsets).Remove(playing.Role));
+        library.Edit(playing.Id, note =>
+        {
+            (Joined ? note.Spots : note.Offsets).Remove(playing.Role);
+            note.KeepPose(OwnPlacement, playing.Role, []);
+        });
         library.Save();
     }
 
@@ -267,23 +295,32 @@ internal sealed unsafe partial class Director
     public bool CanSaveLineUp => startedOn && group is { Order.Count: > 1 } playing && library.Find(playing.Animation.Id)?.Roles.Count == playing.Order.Count;
 
     /// <summary>Keeps where everyone of the cast stands now with the animation. The anchor's own place stays as it is: the others go by it.</summary>
-    public void SaveLineUp()
+    public void SaveLineUp() => SaveLineUp(null);
+
+    private bool SaveLineUp(List<SavedBoneTurn>? turns)
     {
         if (!CanSaveLineUp || group is not { } playing)
-            return;
+            return false;
         var kept = GroupSpots.Kept(playing.Anchor, stage!.People.Zip(playing.Order, (person, role) => (role, person.Place)).Skip(1));
         library.Edit(playing.Animation.Id, note =>
         {
             foreach (var (role, place) in kept)
                 note.Places[role] = place;
+            if (turns != null && stage.You is { } you)
+                note.KeepPose(PosePlacement.Cast, you.Role, turns);
         });
         library.Save();
+        return true;
     }
 
     /// <summary>Forgets everyone's places. While it plays with a cast, they go back to where the animation has them.</summary>
     public void ForgetLineUp(string animation)
     {
-        library.Edit(animation, note => note.Places.Clear());
+        library.Edit(animation, note =>
+        {
+            note.Places.Clear();
+            note.Poses.RemoveAll(p => p.Placement == PosePlacement.Cast);
+        });
         library.Save();
         if (group is not { } playing || playing.Animation.Id != animation)
             return;
@@ -292,6 +329,30 @@ internal sealed unsafe partial class Director
         foreach (var (person, role) in stage!.People.Zip(playing.Order))
             person.Place = spots[role].From(anchor);
         group = playing with { Anchor = anchor };
+    }
+
+    private PosePlacement OwnPlacement => Joined ? PosePlacement.Joined : PosePlacement.Offset;
+
+    public bool CanSavePose => !client.IsGPosing && !picturePlayback && YouPlay &&
+        (group != null ? CanSaveLineUp && stage?.You != null : CanSave);
+
+    public bool HasSavedPose => SavedTurns() is { Count: > 0 };
+
+    private List<SavedBoneTurn>? SavedTurns()
+    {
+        if (!startedOn || client.IsGPosing || picturePlayback || !YouPlay)
+            return null;
+        if (group is { } castRun && stage?.You is { } you)
+            return library.Note(castRun.Animation.Id)?.Poses.Find(p => p.Placement == PosePlacement.Cast && p.Role == you.Role)?.Turns;
+        return entry is { } own
+            ? library.Note(own.Id)?.Poses.Find(p => p.Placement == OwnPlacement && p.Role == own.Role)?.Turns : null;
+    }
+
+    public string? SavePose()
+    {
+        if (!CanSavePose || !(group != null ? SaveLineUp(poseEditor.Snapshot()) : SavePosition(poseEditor.Snapshot())))
+            return "Wait for playback and placement to be ready.";
+        return library.Problem;
     }
 
     private void ForgetEntry()

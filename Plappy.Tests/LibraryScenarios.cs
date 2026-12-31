@@ -209,15 +209,34 @@ internal static class LibraryScenarios
             var (first, third) = (new Placement(.1f, .2f, .3f, 40), new Placement(1, 0, 0, -90));
             store.Edit("Hug|a", note => (note.Offsets[0], note.Offsets[2], note.Spots[2]) = (first, third, first));
             store.Edit("Hug|b", note => note.Places[2] = third);
+            var turn = new SavedBoneTurn("j_kao", 1, .1f, 0, 0, .995f);
+            store.Edit("Hug|a", note =>
+            {
+                note.KeepPose(PosePlacement.Offset, 2, [turn]);
+                note.KeepPose(PosePlacement.Joined, 2, [turn with { Partial = 0 }]);
+            });
+            store.Edit("Hug|b", note => note.KeepPose(PosePlacement.Cast, 0, [turn]));
             store.Save();
             var again = new LibraryStore(path);
             again.Load();
             Check(again.Note("Hug|a") is { } kept && kept.Offsets[0] == first && kept.Offsets[2] == third && kept.Spots[2] == first, "saved places come back");
             again.Edit("Hug|a", note => note.MoveRoles([0, 2, -1]));
+            Check(again.Note("Hug|a")?.Poses is [{ Role: 1, Placement: PosePlacement.Offset } saved, { Role: 1, Placement: PosePlacement.Joined }] &&
+                saved.Turns.Single() == turn, "saved bone turns survive serialization and role changes by placement type");
+            again.Edit("Hug|a", note => note.KeepPose(PosePlacement.Joined, 1, []));
+            Check(again.Note("Hug|a")?.Poses is [{ Placement: PosePlacement.Offset }], "clearing a joined pose preserves the host's");
+            Check(again.Note("Hug|b")?.Poses is [{ Role: 0, Placement: PosePlacement.Cast }], "a cast anchor can save its pose without a personal offset");
             Check(again.Note("Hug|a") is { Offsets.Count: 2, Spots.Count: 1 } moved && moved.Offsets[1] == third && moved.Spots[1] == first, "they go along when a role before them is removed");
             Check(again.Note("Hug|b") is { Spots.Count: 0 } group && group.Places[2] == third, "those for GPose come back by themselves");
             again.Edit("Hug|b", note => note.MoveRoles([0, 2, -1]));
             Check(again.Note("Hug|b") is { Places.Count: 1 } shifted && shifted.Places[1] == third, "and go along too");
+            again.Edit("Hug|a", note =>
+            {
+                note.KeepPose(PosePlacement.Cast, 1, [turn]);
+                note.ForgetPersonalPlaces(1);
+                Check(note.Poses is [{ Placement: PosePlacement.Cast }] && !note.Offsets.ContainsKey(1) && !note.Spots.ContainsKey(1),
+                    "forgetting personal placements also forgets the pose but keeps cast settings");
+            });
             again.Edit("Hug|a", note => note.MoveRoles([]));
             again.Edit("Hug|b", note => note.MoveRoles([]));
             again.Save();

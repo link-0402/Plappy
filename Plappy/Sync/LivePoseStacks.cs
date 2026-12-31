@@ -1,54 +1,83 @@
-using System.Collections;
+using System.Numerics;
+using Plappy.Library;
 
 namespace Plappy.Sync;
 
-/// <summary>One drag owns the last stack it appended to each bone. The entries before it belong to LivePose.</summary>
+/// <summary>Plappy's own rotations, independent of the player's authored Heels stacks. A drag replaces its
+/// preview from a fixed starting pose. Completed edits stay in memory until the playback session ends.</summary>
 internal sealed class LivePoseStacks
 {
-    private sealed class Bone(IList stacks)
-    {
-        public readonly IList Stacks = stacks;
-        public readonly object[] Before = stacks.Cast<object>().ToArray();
-        public object? Added;
+    private Dictionary<(int Partial, string Name), Quaternion> turns = [];
+    private Dictionary<(int Partial, string Name), Quaternion>? start, undo;
+    public bool Changed => turns.Count != 0;
+    public bool CanUndo => start == null && undo != null;
 
-        public bool Matches(IList current)
+    public bool TryGet(int partial, string name, out Quaternion value) => turns.TryGetValue((partial, name), out value);
+
+    public List<SavedBoneTurn> Snapshot() => turns.Select(pair =>
+        new SavedBoneTurn(pair.Key.Name, pair.Key.Partial, pair.Value.X, pair.Value.Y, pair.Value.Z, pair.Value.W)).ToList();
+
+    public void Reset(IReadOnlyList<SavedBoneTurn>? saved = null)
+    {
+        start = undo = null;
+        turns = [];
+        if (saved == null)
+            return;
+        foreach (var item in saved)
         {
-            if (!ReferenceEquals(current, Stacks) || current.Count != Before.Length + (Added == null ? 0 : 1))
-                return false;
-            for (var i = 0; i < Before.Length; i++)
-                if (!Equals(current[i], Before[i]))
-                    return false;
-            return Added == null || Equals(current[Before.Length], Added);
+            if (item == null || item.Partial is < 0 or >= 64 || string.IsNullOrEmpty(item.Name))
+                continue;
+            var turn = new Quaternion(item.X, item.Y, item.Z, item.W);
+            if (Valid(turn))
+                turns[(item.Partial, item.Name)] = Quaternion.Normalize(turn);
         }
     }
 
-    private readonly Dictionary<string, Bone> bones = [];
-    public bool Changed => bones.Values.Any(bone => bone.Added != null);
+    private static bool Valid(Quaternion turn) => turn.LengthSquared() is > .000001f and < float.PositiveInfinity;
 
-    public bool Matches(Func<string, IList> stacks) => bones.All(pair => pair.Value.Matches(stacks(pair.Key)));
+    public void Begin() => start = turns;
 
-    /// <summary>Replace this drag's contribution from its starting pose. An empty set takes it off.</summary>
-    public bool Replace(IReadOnlyDictionary<string, object> values, Func<string, IList> stacks)
+    public bool Preview(int partial, IReadOnlyDictionary<string, Quaternion> deltas)
     {
-        foreach (var name in values.Keys)
-            if (!bones.ContainsKey(name))
-                bones.Add(name, new Bone(stacks(name)));
-        // Check the whole limb before writing to any joint. LivePose can replace a pose or edit its stacks in place.
-        if (!Matches(stacks))
+        if (start == null)
             return false;
-        foreach (var (name, bone) in bones)
+        var next = new Dictionary<(int, string), Quaternion>(start);
+        var changed = false;
+        foreach (var (name, value) in deltas)
         {
-            values.TryGetValue(name, out var next);
-            if (Equals(next, bone.Added))
+            if (!Valid(value))
+                return false;
+            var delta = Quaternion.Normalize(value);
+            if (delta == Quaternion.Identity || delta == -Quaternion.Identity)
                 continue;
-            if (next == null)
-                bone.Stacks.RemoveAt(bone.Before.Length);
-            else if (bone.Added == null)
-                bone.Stacks.Add(next);
+            var key = (partial, name);
+            var composed = Quaternion.Normalize(start.GetValueOrDefault(key, Quaternion.Identity) * delta);
+            if (composed == Quaternion.Identity || composed == -Quaternion.Identity)
+                next.Remove(key);
             else
-                bone.Stacks[bone.Before.Length] = next;
-            bone.Added = next;
+                next[key] = composed;
+            changed = true;
         }
+        turns = changed ? next : start;
         return true;
+    }
+
+    public void End(bool cancel = false)
+    {
+        if (start == null)
+            return;
+        if (cancel)
+            turns = start;
+        else if (!ReferenceEquals(start, turns))
+            undo = start;
+        start = null;
+    }
+
+    public void Undo()
+    {
+        if (!CanUndo)
+            return;
+        turns = undo!;
+        undo = null;
     }
 }

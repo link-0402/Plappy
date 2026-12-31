@@ -10,6 +10,10 @@ internal sealed class Category
     public string Name { get; set; } = string.Empty;
 }
 
+internal sealed record SavedBoneTurn(string Name, int Partial, float X, float Y, float Z, float W);
+internal enum PosePlacement { Offset, Joined, Cast }
+internal sealed record SavedPose(PosePlacement Placement, int Role, List<SavedBoneTurn> Turns);
+
 /// <summary>What the user set on one animation.</summary>
 internal sealed class AnimationNote
 {
@@ -38,12 +42,30 @@ internal sealed class AnimationNote
     /// </summary>
     public Dictionary<int, Placement> Places { get; set; } = [];
 
-    public bool Empty => !Favourite && Categories.Count == 0 && Picture == null && Custom == null && !Hidden && Offsets.Count == 0 && Spots.Count == 0 && Places.Count == 0;
+    public List<SavedPose> Poses { get; set; } = [];
+
+    public void ForgetPersonalPlaces(int role)
+    {
+        Offsets.Remove(role);
+        Spots.Remove(role);
+        Poses.RemoveAll(p => p.Role == role && p.Placement != PosePlacement.Cast);
+    }
+
+    public void KeepPose(PosePlacement placement, int role, List<SavedBoneTurn> turns)
+    {
+        Poses.RemoveAll(p => p.Placement == placement && p.Role == role);
+        if (turns.Count != 0)
+            Poses.Add(new(placement, role, turns));
+    }
+
+    public bool Empty => !Favourite && Categories.Count == 0 && Picture == null && Custom == null && !Hidden && Offsets.Count == 0 && Spots.Count == 0 && Places.Count == 0 && Poses.Count == 0;
 
     /// <summary>The roles were changed: <paramref name="from"/> holds where each was before, -1 for a new one. The saved places go along.</summary>
     public void MoveRoles(IReadOnlyList<int> from)
     {
         (Offsets, Spots, Places) = (Moved(Offsets), Moved(Spots), Moved(Places));
+        Poses = [.. from.Index().Where(role => role.Item >= 0)
+            .SelectMany(role => Poses.Where(p => p.Role == role.Item).Select(p => p with { Role = role.Index }))];
 
         Dictionary<int, Placement> Moved(Dictionary<int, Placement> places) => from.Index().Where(role => places.ContainsKey(role.Item)).ToDictionary(role => role.Index, role => places[role.Item]);
     }

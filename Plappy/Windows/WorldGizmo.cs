@@ -18,6 +18,9 @@ internal abstract class WorldGizmo(int id, string window, ImGuizmoOperation oper
     private bool waitForRelease;
     private int lastFrame;
 
+    protected virtual ImGuizmoOperation Operation => operation;
+    protected bool OwnsMouse { get; private set; }
+
     protected abstract Matrix4x4? Target();
     protected virtual bool Begin() => true;
     protected abstract void Move(Matrix4x4 matrix);
@@ -25,6 +28,7 @@ internal abstract class WorldGizmo(int id, string window, ImGuizmoOperation oper
 
     public void Draw()
     {
+        OwnsMouse = false;
         var frame = ImGui.GetFrameCount();
         if (held != null && frame != lastFrame + 1)
             End();
@@ -69,12 +73,13 @@ internal abstract class WorldGizmo(int id, string window, ImGuizmoOperation oper
         ImGuizmo.SetOrthographic(false);
         ImGuizmo.AllowAxisFlip(false);
         ImGuizmo.Enable(free);
-        var moved = ImGuizmo.Manipulate(ref view, ref projection, operation, ImGuizmoMode.Local, ref matrix);
+        var moved = ImGuizmo.Manipulate(ref view, ref projection, Operation, ImGuizmoMode.Local, ref matrix);
         var (dragging, over) = (ImGuizmo.IsUsing(), ImGuizmo.IsOver());
         ImGuizmo.Enable(true);
         ImGuizmo.AllowAxisFlip(true);
         ImGuizmo.SetID(NoId);
-        if (dragging || over && free)
+        OwnsMouse = dragging || over && free;
+        if (OwnsMouse)
             ImGui.SetNextFrameWantCaptureMouse(true);
         if (!dragging)
         {

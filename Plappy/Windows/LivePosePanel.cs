@@ -9,18 +9,18 @@ using Plappy.Windows.Fancy;
 
 namespace Plappy.Windows;
 
-internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton skeleton, LivePoseContact contact, Func<bool> inGPose)
+internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton skeleton, LivePoseContact contact, Director director, Func<bool> inGPose)
     : WorldGizmo(0x504D, "##plappy-pose-gizmo", ImGuizmoOperation.Translate)
 {
     private static readonly (string Label, string Bone)[] Limbs =
         [("Left hand", PinChains.HandL), ("Right hand", PinChains.HandR), ("Left foot", PinChains.FootL), ("Right foot", PinChains.FootR)];
 
-    private bool reach;
+    private readonly LivePoseOverlay overlay = new();
+    private bool reach = true, rotate;
     private int selected;
-    private LivePoseBone? bone;
-    private string search = "";
-    private float bend;
-    private Vector3 centimetres, degrees, scaleDelta;
+    private LivePoseBone? bone, target;
+    private bool Rotating => !reach || rotate;
+    protected override ImGuizmoOperation Operation => Rotating ? ImGuizmoOperation.Rotate : ImGuizmoOperation.Translate;
     private LivePosePoint? point;
     private LivePosePoint? origin;
     private Matrix4x4 inverseRoot;
@@ -28,9 +28,17 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
     private string? problem, feedback;
     private ContactActor? partner;
     private double lastScroll = double.NegativeInfinity;
+    private double savedUntil;
+    private int session;
 
     public void Controls()
     {
+        if (session != director.PoseSession)
+        {
+            session = director.PoseSession;
+            Switch(true, false);
+            savedUntil = 0;
+        }
         problem = inGPose() ? "Leave GPose to adjust your live character." : editor.Problem;
         if (problem != null)
         {
@@ -39,127 +47,81 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             Notice.Draw(Severity.Info, problem);
             return;
         }
-        if (ImGui.RadioButton("Bones", !reach) && reach)
-            SwitchMode(false);
+        if (ImGui.RadioButton("Reach", reach) && !reach)
+            Switch(true, rotate);
         ImGui.SameLine();
-        if (ImGui.RadioButton("Reach (IK)", reach) && !reach)
-            SwitchMode(true);
-        Ui.Tooltip("Move a hand or foot with the whole limb, or place a hand on a body.");
+        if (ImGui.RadioButton("Bones", !reach) && reach)
+            Switch(false, rotate);
+        ImGui.Separator();
+        point = null;
+        target = null;
         if (reach)
             DrawReach();
         else
             DrawBones();
+
+        ImGui.Separator();
         using (Ui.Disabled(!editor.CanUndo))
             if (ImGui.Button("Undo pose edit"))
                 feedback = editor.Undo();
+        ImGui.SameLine();
+        using (Ui.Disabled(!editor.HasEdits))
+            if (ImGui.Button("Clear pose"))
+            {
+                Leave();
+                editor.Reset();
+                feedback = null;
+            }
+        Ui.Tooltip("Clear the current bone edits. Saved placement stays unchanged.");
+        if (director.CanSavePose)
+        {
+            using (Ui.Disabled(!editor.HasEdits && !director.HasSavedPose))
+                if (ImGui.Button("Save pose with placement"))
+                {
+                    feedback = director.SavePose();
+                    savedUntil = feedback == null ? ImGui.GetTime() + 2 : 0;
+                }
+            Ui.Tooltip("Keep these bone rotations for your role in this Plappy animation. Clear the pose and save again to remove them. Hand contacts remain temporary.");
+            if (ImGui.GetTime() < savedUntil)
+            {
+                ImGui.SameLine();
+                ImGui.TextUnformatted("Saved");
+            }
+        }
         if (feedback != null)
             Notice.Draw(Severity.Warning, feedback);
     }
 
-    private void SwitchMode(bool useReach)
-    {
-        ResetSelection();
-        reach = useReach;
-    }
-
-    private void ResetSelection()
+    private void Switch(bool useReach, bool useRotation)
     {
         Leave();
         feedback = null;
-        bend = 0;
-        centimetres = degrees = scaleDelta = Vector3.Zero;
-    }
-
-    private static string Describe(LivePoseBone item)
-    {
-        var part = item.Partial switch
-        {
-            0 => "Body",
-            1 => "Face",
-            2 => "Hair",
-            3 => "Headgear",
-            4 => "Gear",
-            _ => $"Part {item.Partial}",
-        };
-        return item.Label == item.Name ? $"{part} / {item.Name}" : $"{part} / {item.Label} ({item.Name})";
+        (reach, rotate) = (useReach, useRotation);
     }
 
     private void DrawBones()
     {
-        var bones = editor.Bones;
-        point = null;
-        if (bone is { } previous && !bones.Contains(previous))
+        overlay.Controls();
+        if (bone is { } previous && !editor.Bones.Contains(previous))
         {
-            ResetSelection();
+            Leave();
             bone = null;
         }
-        if (bones.Count == 0)
+        if (bone is not { } picked)
         {
-            Ui.HintWrapped("Waiting for your character's bones.");
+            Ui.HintWrapped(editor.Bones.Count == 0 ? "Waiting for your character's bones." : "Click a joint on your character, then drag a ring to rotate it.");
             return;
         }
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##pose-bone", bone is { } picked ? Describe(picked) : "Choose a bone", ImGuiComboFlags.HeightLarge))
+        ImGui.TextUnformatted(picked.Label);
+        Ui.Tooltip(picked.Name);
+        if (picked.Partial == 0 && contact.HeldOn(picked.Name) != null)
         {
-            if (ImGui.IsWindowAppearing())
-            {
-                search = "";
-                ImGui.SetKeyboardFocusHere();
-            }
-            ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##find-bone", "Search by name or body part", ref search, 100);
-            if (ImGui.BeginChild("##pose-bones", new Vector2(0, ImGui.GetTextLineHeightWithSpacing() * 10)))
-            {
-                var found = false;
-                foreach (var item in bones)
-                {
-                    var label = Describe(item);
-                    if (!label.Contains(search, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    found = true;
-                    if (ImGui.Selectable(label, item == bone))
-                    {
-                        ResetSelection();
-                        bone = item;
-                        ImGui.CloseCurrentPopup();
-                    }
-                    Ui.Tooltip(label);
-                }
-                if (!found)
-                    Ui.HintWrapped("No matching bones.");
-            }
-            ImGui.EndChild();
-            ImGui.EndCombo();
-        }
-        if (bone is not { } target)
-            return;
-        if (target.Partial == 0 && contact.HeldOn(target.Name) != null)
-        {
-            DrawContact(target.Name);
+            DrawContact(picked.Name);
             return;
         }
-        point = skeleton.Read(target.Name, target.Partial);
-        if (point == null)
-        {
-            Ui.HintWrapped("Waiting for this bone on your character's drawn skeleton.");
-            return;
-        }
-        Ui.HintWrapped("Drag the arrows or enter X, Y and Z offsets.");
-        ImGui.InputFloat3("Move (cm)", ref centimetres);
-        Ui.Tooltip("X moves left, Y up, Z forward in your character's axes.");
-        ImGui.InputFloat3("Rotate (deg)", ref degrees);
-        Ui.Tooltip("Rotate around the bone's local X, Y and Z axes.");
-        ImGui.InputFloat3("Scale delta", ref scaleDelta);
-        Ui.Tooltip("Add to each axis. Zero keeps its size. Enter 0.1 to add 10 percentage points.");
-        using (Ui.Disabled(centimetres == Vector3.Zero && degrees == Vector3.Zero && scaleDelta == Vector3.Zero))
-            if (ImGui.Button("Apply offsets") && Begin())
-            {
-                feedback = editor.Apply(centimetres / 100, degrees, scaleDelta);
-                Finish();
-                if (feedback == null)
-                    centimetres = degrees = scaleDelta = Vector3.Zero;
-            }
-        ImGui.SameLine();
+        target = picked;
+        point = skeleton.Read(picked.Name, picked.Partial);
+        Ui.HintWrapped(point == null ? "Waiting for this bone." : "Drag a ring to rotate. Click again to cycle overlapping joints.");
     }
 
     private void DrawReach()
@@ -170,37 +132,33 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             for (var i = 0; i < Limbs.Length; i++)
                 if (ImGui.Selectable(Limbs[i].Label, i == selected) && i != selected)
                 {
-                    ResetSelection();
+                    Switch(true, rotate);
                     selected = i;
                 }
             ImGui.EndCombo();
         }
-        point = skeleton.Read(Limbs[selected].Bone);
-        var hand = Limbs[selected].Bone;
-        if (hand is PinChains.HandL or PinChains.HandR)
-        {
-            DrawContact(hand);
-            if (contact.Picking || contact.HeldOn(hand) != null)
-                return;
-            ImGui.Separator();
-        }
-        Ui.HintWrapped("Drag the arrows on your character to move the selected limb.");
-        if (ImGui.CollapsingHeader("Fine adjustment"))
-        {
-            ImGui.SliderFloat("Bend", ref bend, -180, 180, "%.0f deg");
-            Ui.Tooltip("Turn the elbow or knee around the reach on the next move.");
-            ImGui.InputFloat3("Move (cm)", ref centimetres);
-            Ui.Tooltip("X moves left, Y up, Z forward in your character's axes.");
-            using (Ui.Disabled(point == null || centimetres == Vector3.Zero && bend == 0))
-                if (ImGui.Button("Apply movement") && Begin())
+        if (ImGui.RadioButton("Drag", !rotate) && rotate)
+            Switch(true, false);
+        ImGui.SameLine();
+        if (ImGui.RadioButton("Rotate", rotate) && !rotate)
+            Switch(true, true);
+        var limb = Limbs[selected].Bone;
+        point = skeleton.Read(limb);
+        if (rotate)
+            foreach (var item in editor.Bones)
+                if (item.Partial == 0 && item.Name == limb)
                 {
-                    ApplyReach(centimetres / 100);
-                    Finish();
-                    centimetres = Vector3.Zero;
+                    target = item;
+                    break;
                 }
+        if (limb is PinChains.HandL or PinChains.HandR && (!rotate || contact.HeldOn(limb) != null))
+        {
+            DrawContact(limb);
+            if (contact.Picking || contact.HeldOn(limb) != null)
+                return;
         }
-        if (point == null)
-            Notice.Draw(Severity.Info, "Waiting for the selected limb on your character's drawn skeleton.");
+        Ui.HintWrapped(point == null || rotate && target == null ? "Waiting for this limb." :
+            rotate ? "Drag a ring to turn the hand or foot." : "Drag an arrow to bend the arm or leg.");
     }
 
     private void DrawContact(string hand)
@@ -253,6 +211,11 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
         if (!contact.Picking)
         {
             Draw();
+            if (!reach && problem == null && overlay.Draw(editor.Bones, skeleton, bone, !OwnsMouse) is { } picked)
+            {
+                Switch(false, rotate);
+                bone = picked;
+            }
             return;
         }
         if (ImGui.IsKeyPressed(ImGuiKey.Escape))
@@ -293,15 +256,25 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             feedback = "Your character was redrawn. Start a new drag.";
             return null;
         }
-        return Matrix4x4.CreateTranslation(current.Position);
+        return Rotating
+            ? target == null ? null : Matrix4x4.CreateFromQuaternion(current.Rotation) * Matrix4x4.CreateTranslation(current.Position)
+            : Matrix4x4.CreateTranslation(current.Position);
     }
 
     protected override bool Begin()
     {
-        if (point is not { } current || !Matrix4x4.Invert(current.World, out inverseRoot))
+        if (point is not { } current)
             return false;
-        if (reach)
+        if (Rotating)
         {
+            if (target is not { } picked)
+                return false;
+            feedback = editor.Begin(picked, current);
+        }
+        else
+        {
+            if (!Matrix4x4.Invert(current.World, out inverseRoot))
+                return false;
             gesture = skeleton.Capture(Limbs[selected].Bone, current.Identity);
             if (gesture == null)
             {
@@ -310,10 +283,6 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             }
             feedback = editor.Begin();
         }
-        else if (bone is { } target)
-            feedback = editor.Begin(target, current);
-        else
-            return false;
         if (feedback != null)
             return false;
         origin = current;
@@ -324,23 +293,16 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
     {
         if (origin is not { } start)
             return;
-        var displacement = Vector3.TransformNormal(matrix.Translation - start.Position, inverseRoot);
-        if (reach)
-            ApplyReach(displacement);
+        if (Rotating)
+            feedback = LivePoseRotation.Delta(start.Rotation, matrix) is { } turn
+                ? editor.Rotate(turn) : "This rotation is unavailable.";
         else
-            feedback = editor.Apply(displacement, Vector3.Zero, Vector3.Zero);
+        {
+            var displacement = Vector3.TransformNormal(matrix.Translation - start.Position, inverseRoot);
+            feedback = gesture?.Solve(displacement, 0) is { } turns ? editor.Apply(turns) : "APE could not solve this movement.";
+        }
         if (feedback != null)
             End();
-    }
-
-    private void ApplyReach(Vector3 displacement)
-    {
-        if (gesture?.Solve(displacement, bend) is not { } turns)
-        {
-            feedback = "APE could not solve this movement.";
-            return;
-        }
-        feedback = editor.Apply(turns);
     }
 
     protected override void Finish()
@@ -349,7 +311,6 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             return;
         origin = null;
         gesture = null;
-        bend = 0;
         if (editor.End() is { } failure)
             feedback = failure;
     }
