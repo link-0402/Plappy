@@ -136,7 +136,12 @@ internal sealed unsafe partial class Director
             MoveTo(at, yaw);
             return;
         }
-        var actor = &player.At(index)->GameObject;
+        MovePlacedActor(player.At(index), at, yaw);
+    }
+
+    private static void MovePlacedActor(Character* character, Vector3 at, float yaw)
+    {
+        var actor = &character->GameObject;
         // What lifts them where they are drawn, the height of their shoes as a rule, stays on: taken off for a frame, they would hop while
         // they are dragged, and the others with them.
         var stands = at - ((Vector3)actor->DrawObject->Object.Position - (Vector3)actor->Position);
@@ -234,14 +239,19 @@ internal sealed unsafe partial class Director
         if (Joined)
             place = stage!.You!.Place.On(playing.Host);
         else
-        {
-            // As the game has it, so what was set with Simple Heels' own window counts too.
-            var you = player.At(0);
-            var offset = LineUp.Clamp((Vector3)you->GameObject.DrawOffset - stage!.You!.SeatOffset - new Vector3(0, ShoeHeight(), 0));
-            place = new Placement(offset.X, offset.Y, offset.Z, LineUp.Wrap(yaw - player.At(0)->GameObject.Rotation) * 180 / MathF.PI);
-        }
+            place = OwnOffset(stage!.You!, yaw);
         library.Edit(playing.Id, note => (Joined ? note.Spots : note.Offsets)[playing.Role] = place);
         library.Save();
+    }
+
+    // As the game draws you, including anything set in Simple Heels' own window.
+    private Placement OwnOffset(Participant person, float yaw, bool useDrag = false)
+    {
+        var you = player.At(0);
+        var shoes = new Vector3(0, ShoeHeight(), 0);
+        var offset = LineUp.Clamp(useDrag ? movedTo.Offset - shoes : (Vector3)you->GameObject.DrawOffset - person.SeatOffset - shoes);
+        var turn = useDrag ? movedTo.Turn : LineUp.Wrap(yaw - you->GameObject.Rotation) * 180 / MathF.PI;
+        return new Placement(offset.X, offset.Y, offset.Z, turn);
     }
 
     public void ForgetPosition()

@@ -59,6 +59,7 @@ internal sealed unsafe partial class Director
     /// <summary>Shared moves never go through the cast's actor writer. Every participant moves their own body with Simple Heels.</summary>
     public void MoveSelected(int who, Vector3 at, float yaw)
     {
+        joinMoves = null;
         if (Grouped)
         {
             MoveInGroup(who, at, yaw);

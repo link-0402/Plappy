@@ -79,6 +79,8 @@ Support.Run(FacingScenarios.ByHand);
 Support.Run(FacingScenarios.After);
 Support.Run(FacingScenarios.Spacing);
 Support.Run(FacingScenarios.Real);
+Support.Run(PositionHandoffScenarios.Actors);
+Support.Run(PositionHandoffScenarios.SharedReach);
 Support.Run(SyncScenarios.Packets);
 Support.Run(SyncScenarios.Session);
 Support.Run(SyncScenarios.Refusals);

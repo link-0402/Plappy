@@ -289,6 +289,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         }
         if (PlayCast(animation, picks, plan) is { } why)
             return why;
+        picturePlayback = true;
         pictured.AddRange(casting!.Added);
         return null;
     }
@@ -490,6 +491,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
 
         var making = new Stage(book, penumbra, redraws, cast, player, objects, log);
         var packets = new List<PacketRole>();
+        var kept = how == Kind.Shared ? CapturePositions() ?? StoredPositions : null;
         for (var i = 0; i < order.Count; i++)
         {
             var part = animation.Roles[order[i]];
@@ -512,9 +514,15 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             making.Add(person);
             if (how != Kind.Shared)
                 continue;
-            if (peer != null && making.Anchor(making.People[0], 0, out var yaw) is { } at && Stage.Place(player.At(peer.Index), out _) is { } there &&
-                Vector3.Distance(there, LineUp.Spot(at, yaw, person.Place).At) > LineUp.Reach)
-                return new Refusal($"{peer.Name} is too far away. Stand closer together first.", Cause.Passing);
+            if (peer != null && making.Anchor(making.People[0], 0, out var yaw) is { } at && Stage.Place(player.At(peer.Index), out _) is { } there)
+            {
+                var placedFrom = at;
+                if (kept != null && making.Anchor(making.People[0], ShoeHeight(), out _) is { } raised &&
+                    CarryInvitePlace(kept, peer.Uid, new Standing(raised, yaw), there) is { } carryPlace)
+                    (person.Place, placedFrom) = (carryPlace, raised);
+                if (Vector3.Distance(there, LineUp.Spot(placedFrom, yaw, person.Place).At) > LineUp.Reach)
+                    return new Refusal($"{peer.Name} is too far away. Stand closer together first.", Cause.Passing);
+            }
             if (ModLibrary.Hash(files.Main) is not { } hash)
                 return Lacks("An animation file couldn't be read.");
             packets.Add(new PacketRole(person.Uid, part.Name, files.Key, hash, new FileInfo(files.Main).Length, string.Empty, person.Place, person.Lead));
@@ -527,6 +535,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         Start(how, animation.Name);
         PlayingId = animation.Id;
         Enter(animation, role);
+        KeepOwnPosition();
         Set(making, plan, order, races);
         if (how != Kind.Shared)
             return null;
@@ -654,6 +663,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         // Only now: until then there is still this to end when it can't begin.
         (stage, casting) = (making, null);
         group = (on.Animation, order, spots[anchor]);
+        if (YouPlay)
+            KeepOwnPosition();
         Say("Getting ready…");
         Set(making, on.Plan, order, races);
         return null;
@@ -707,6 +718,9 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         switching = null;
         carry.Begin(Now);
         kind = how;
+        positionScene = (client.TerritoryType, client.IsGPosing);
+        picturePlayback = keptJoinPosition = false;
+        joinMoves = null;
         Title = title;
         PlayingId = null;
         ForgetEntry();
@@ -751,6 +765,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     public void Tick()
     {
         var now = Now;
+        if (previousPositions is { } kept && (!kept.InScene(client.TerritoryType, client.IsGPosing) || PositionSceneChanging))
+            ClearKeptPositions();
         player.LookAtTimelines(stage == null, now);
         slappy.Tick(now);
         if (slappy.Peers.Any(peer => peer.Ready))
@@ -945,7 +961,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             player.Tick();
             return;
         }
-        if (!startedOn)
+        var beginning = !startedOn;
+        if (beginning)
         {
             startedOn = true;
             Say(string.Empty);
@@ -980,7 +997,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         }
         on.Play(elapsed, pace.Rate, now, kind == Kind.GPose, ownFailed ? null : own);
         WatchLoop(on);
+        if (beginning)
+            BeginKeptPositions(on, now);
         var placed = Position(on, now);
+        SendKeptMoves(on, now);
         StartDps(on);
         if (carry.Asks(now) && carry.Next(DpsRuns(on), slappy.DpsSpeed(), now) is { } speed)
             slappy.SetDpsSpeed(speed);
@@ -1086,6 +1106,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (moving || lineUpFailed || session is not { Host: false } || !config.LineUp || lineUp == null && !heels.Ready)
             return true;
         var you = on.You!;
+        if (!startedOn)
+            KeepJoinPosition(you);
         // A chair can move the host after we first lined up. Follow it through the countdown too.
         if (!startedOn && (linedUp && !on.People[0].Chair || AnimPaths.PoseOf(OwnKey(you)).Posture == Posture.Emote))
             return true;
@@ -1433,7 +1455,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             return;
         }
         (LastEnding, Endings) = ((Run, problem ? Ended.Problem : over ? Ended.Over : Ended.Stopped, cause, status), Endings + 1);
-        visitOver = follows ? Now + VisitWait : 0;
+        var positions = problem ? null : CapturePositions();
+        if (positions != null)
+            previousPositions = positions;
+        visitOver = follows || positions != null ? Now + VisitWait : 0;
         // Before its DPS end, and Slappy's speed with them.
         carry.End(slappy.Loaded ? slappy.DpsSpeed() : 1, follows, Now);
         NoLoop();
