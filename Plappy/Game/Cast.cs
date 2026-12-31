@@ -687,11 +687,8 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
     }
 
     /// <summary>Has Penumbra give a name what it had before Plappy's collection, through an actor that passes for it.</summary>
-    private bool GiveBack(int index, string name, ushort world)
-    {
-        spawner.Rename(index, name, world);
-        return assignments.TakeBack(name, world, () => penumbra.AssignedTo(index), previous => penumbra.Assign(index, previous));
-    }
+    private bool GiveBack(int index, string name, ushort world) =>
+        spawner.Rename(index, name, world) && assignments.TakeBack(name, world, () => penumbra.AssignedTo(index), previous => penumbra.Assign(index, previous));
 
     /// <summary>
     /// Undoes the assignments that other partners left: gone by themselves, or while Penumbra was away, also in an earlier session. Not for a name
@@ -702,7 +699,7 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
     {
         // The one leaving is still in the scene, so its own name isn't among them either.
         var left = assignments.Left(name => Here(name));
-        if (left.Count == 0 || !penumbra.Ready)
+        if (left.Count == 0 || !penumbra.Ready || spawner.At(leaving.Index) == null)
             return;
         // A copy still counts as who it was copied from, whose own assignment this would take away.
         if (leaving.Copies)

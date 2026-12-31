@@ -37,6 +37,9 @@ internal static class PositionHandoffScenarios
         var spot = new Standing(new Vector3(10, .25f, 2), 0);
         var ownOffset = new Placement(.25f, 0, .1f, 45);
         var kept = new PositionHandoff(12, false, new Dictionary<PositionActor, Standing> { [peer] = spot }, ownOffset);
+        var self = kept with { Actors = new Dictionary<PositionActor, Standing> { [PositionActor.Self] = spot } };
+        Check(self.Pending(0, false) && !self.Pending(0, true), "retain our own position until the host appears or a new drag takes over");
+        Check(!kept.Pending(0, false) && kept.Pending(2, true), "only partners still awaiting a move keep a peer-only snapshot alive");
         var place = kept.From(peer, anchor, shared: true)!.Value;
         var (at, turn) = LineUp.Spot(anchor.At, anchor.Yaw, place);
         Check(!spot.Off(new Standing(at, turn)), "the placement resolves in the new host's frame");

@@ -240,14 +240,15 @@ internal sealed class PairSession
     };
 
     /// <summary>Update availability each tick and take a new request once. Never catch up on moves missed while unavailable.</summary>
-    public Placement? TakeMove(bool ready)
+    public Placement? TakeMove(bool ready, bool anchorReady = true)
     {
         var was = Movable;
-        Movable = ready && Stage == SessionStage.Playing && !Posing;
+        Movable = ready && Stage == SessionStage.Playing && !Posing && (was || anchorReady);
         if (was != Movable)
             TellMovable();
         var mine = MyRole;
-        if (mine.Move <= SeenMove)
+        // A redraw can briefly hide the host while we are still willing to move. Keep the latest request unacknowledged.
+        if (mine.Move <= SeenMove || Movable && !anchorReady)
             return null;
         SeenMove = mine.Move;
         return was && Movable && SharedMove.InReach(mine.Place, rounded: true) ? mine.Place : null;

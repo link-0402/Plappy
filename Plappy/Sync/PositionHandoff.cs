@@ -14,6 +14,9 @@ internal sealed record PositionHandoff(uint Territory, bool Posed, IReadOnlyDict
 {
     public bool InScene(uint territory, bool posed) => Territory == territory && Posed == posed;
 
+    /// <summary>A late host draw can still be needed for our own position, even when no partner needs moving.</summary>
+    public bool Pending(int partners, bool keptSelf) => partners != 0 || !keptSelf && For(PositionActor.Self) != null;
+
     public Standing? For(PositionActor actor) => Actors.TryGetValue(actor, out var standing) &&
         float.IsFinite(standing.At.X + standing.At.Y + standing.At.Z + standing.Yaw) ? standing : null;
 

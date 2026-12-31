@@ -24,6 +24,12 @@ internal static class CastScenarios
         Check(picked.Matches(0x1234, 7) && !picked.Matches(0x4321, 7), "a cast pick needs its original actor");
         Check(!picked.Matches(0x1234, null) && !picked.Matches(0x1234, 8), "a removed cast pick cannot select a replacement at the same address");
         Check(!new CastPick.Actor(201, 0x1234).Matches(0x1234, 8), "a scene pick cannot become a spawned partner");
+        var buffer = "Partner\0old"u8.ToArray();
+        var identity = new SpawnIdentity(buffer, 17);
+        buffer[0] = (byte)'X';
+        Check(identity.Matches("Partner\0new"u8, 17), "bytes after the name terminator do not identify a partner");
+        Check(!identity.Matches(buffer, 17) && !identity.Matches("Partner"u8, 18), "a reused slot cannot inherit cleanup by address alone");
+        Check(!identity.Matches("Partner Two"u8, 17), "require the entire name");
         Same(null, CastPlan.Problem([You, .. Enumerable.Repeat(New(Copy), CastPlan.MostNew)]), "the most new partners");
         Same("Plappy can add 5 partners at most.", CastPlan.Problem([You, .. Enumerable.Repeat(New(Copy), CastPlan.MostNew + 1)]), "one more");
     }

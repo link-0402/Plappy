@@ -377,7 +377,7 @@ internal static class SyncScenarios
     /// for six seconds, or until it fails.
     /// </summary>
     private static (int Sent, float Off, float TurnOff, LineUpStep End) Simulate(float gain, float forward, Vector3 start, float yaw, Vector3 target, float targetYaw, int late = 0,
-        float turning = 0, float hostTurning = 0, bool takes = true)
+        float turning = 0, float hostTurning = 0, bool takes = true, Vector3? anchor = null)
     {
         var solver = new LineUp();
         var asked = new List<(long When, float Turn, Vector3 Offset)> { (long.MinValue, 0, Vector3.Zero) };
@@ -388,7 +388,7 @@ internal static class SyncScenarios
             var shown = asked.Last(ask => ask.When == long.MinValue || takes && ask.When + late <= now);
             var drawnYaw = faces + shown.Turn * gain * MathF.PI / 180;
             var at = start + Vector3.Transform(shown.Offset, Quaternion.CreateFromAxisAngle(Vector3.UnitY, forward + faces - yaw));
-            var step = solver.Next(start, at, drawnYaw, faces, target, hostFaces, now);
+            var step = solver.Next(start, at, drawnYaw, faces, target, hostFaces, now, anchor);
             if (step == LineUpStep.Send)
                 asked.Add((now, solver.Turn, solver.Offset));
             if (step == LineUpStep.Failed || now > 6000)
@@ -412,6 +412,15 @@ internal static class SyncScenarios
             }
         Check(Simulate(1, .7f, new Vector3(.6f, 0, .6f), .7f, Vector3.Zero, .7f + MathF.PI, takes: false) is (<= 3, _, _, LineUpStep.Failed), "nothing it sends does anything");
         Same(LineUpStep.Failed, Simulate(1, 0, new Vector3(10, 0, 0), 0, Vector3.Zero, 0).End, "too far to move");
+        var side = new Vector3(0, 0, 2.5f);
+        var cross = Simulate(1, 0, side, 0, -side, 0, late: 200, anchor: Vector3.Zero);
+        Check(cross.End == LineUpStep.Done && cross.Off <= LineUp.Tolerance, "five metres across the host, both spots within reach");
+        var sideways = Simulate(1, MathF.PI / 2, side, 0, -side, 0, anchor: Vector3.Zero);
+        Check(sideways.End == LineUpStep.Done && sideways.Off <= LineUp.Tolerance, "a sideways calibration step can temporarily leave the circle");
+        Check(LineUp.CanShift(4 * Vector3.UnitX, -4 * Vector3.UnitX, Vector3.Zero), "opposite edges of the circle");
+        Check(!LineUp.CanShift(side, -side, side) && !LineUp.CanShift(side, -side, -side), "a longer shift requires both ends within reach");
+        Check(!LineUp.CanShift(3 * Vector3.UnitY, -3 * Vector3.UnitY, Vector3.Zero), "the vertical offset still has a four metre limit");
+        Same(LineUpStep.Failed, new LineUp().Next(side * 4, side, 0, 0, side, 0, 0, Vector3.Zero), "a draw offset cannot hide an unreachable origin");
         var (at, yaw) = LineUp.Spot(new Vector3(1, 0, 1), MathF.PI / 2, new Placement(0, 0, 1, 180));
         Check(Vector3.Distance(at, new Vector3(2, 0, 1)) < 1e-5f && Math.Abs(LineUp.Wrap(yaw + MathF.PI / 2)) < 1e-5f, "a role in front of the host, facing back");
         var (first, second) = (new Placement(.3f, .1f, -.5f, 40), new Placement(-1, 0, .7f, 170));

@@ -43,6 +43,16 @@ internal abstract record CastPick
 /// </summary>
 internal readonly record struct CastSeat(int Standing, CastSource? Spawn);
 
+/// <summary>Client-only actors reuse slot addresses and object IDs. Compare the name and home world we actually assigned too.</summary>
+internal sealed class SpawnIdentity(ReadOnlySpan<byte> name, ushort world)
+{
+    private readonly byte[] assigned = UntilZero(name).ToArray();
+
+    public bool Matches(ReadOnlySpan<byte> current, ushort homeWorld) => homeWorld == world && UntilZero(current).SequenceEqual(assigned);
+
+    private static ReadOnlySpan<byte> UntilZero(ReadOnlySpan<byte> bytes) => bytes.IndexOf((byte)0) is >= 0 and var end ? bytes[..end] : bytes;
+}
+
 /// <summary>Who takes which role of an animation in GPose. No game access: the offline tests compile this file.</summary>
 internal static class CastPlan
 {

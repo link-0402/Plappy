@@ -77,18 +77,21 @@ internal sealed unsafe partial class Director
     private static Placement? CarryInvitePlace(PositionHandoff kept, string uid, Standing anchor, Vector3 drawn)
     {
         if (kept.From(PositionActor.Peer(uid), anchor, shared: true) is { } place &&
-            Vector3.Distance(drawn, LineUp.Spot(anchor.At, anchor.Yaw, place).At) <= LineUp.Reach)
+            LineUp.CanShift(drawn, LineUp.Spot(anchor.At, anchor.Yaw, place).At, anchor.At))
             return place;
         return null;
     }
 
-    private void KeepJoinPosition(Participant you)
+    private void KeepJoinPosition(Participant you, long now)
     {
-        if (keptJoinPosition || KeptPositions is not { } kept || StandingOf(you) is not { } here || Host(out var yaw) is not { } at)
+        // An emote can start before its host is drawn. Give our own spot the same retry window as the other roles.
+        var kept = !startedOn ? KeptPositions : joinMoves is { } pending && now < pending.Until && lostSince == 0 &&
+            !PositionSceneChanging && pending.Positions.InScene(client.TerritoryType, client.IsGPosing) ? pending.Positions : null;
+        if (kept == null || StandingOf(you) is not { } here || Host(out var yaw) is not { } at)
             return;
         keptJoinPosition = true;
         if (kept.From(PositionActor.Self, new Standing(at, yaw), shared: true) is { } mine &&
-            Vector3.Distance(here.At, LineUp.Spot(at, yaw, mine).At) <= LineUp.Reach)
+            LineUp.CanShift(here.At, LineUp.Spot(at, yaw, mine).At, at))
             you.Place = (ownSpot = mine).Value;
     }
 
@@ -103,7 +106,7 @@ internal sealed unsafe partial class Director
             for (var i = 0; i < on.People.Count; i++)
                 if (!on.People[i].You && kept.For(PositionKey(on.People[i])) != null)
                     remaining |= 1 << i;
-            if (remaining != 0)
+            if (kept.Pending(remaining, keptJoinPosition))
                 joinMoves = (kept, remaining, now + VisitWait);
             return;
         }
@@ -147,7 +150,7 @@ internal sealed unsafe partial class Director
                 continue;
             pending.Remaining &= ~bit;
             var actor = PositionKey(on.People[i]);
-            if (pending.Positions.For(actor) is not { } target || Vector3.Distance(drawn.At, target.At) > LineUp.Reach ||
+            if (pending.Positions.For(actor) is not { } target || !LineUp.CanShift(drawn.At, target.At, at) ||
                 pending.Positions.From(actor, new Standing(at, yaw), shared: true) is not { } place)
                 continue;
             var (assignedAt, assignedYaw) = LineUp.Spot(at, yaw, shared.Packet.Roles[i].Place);
@@ -155,6 +158,6 @@ internal sealed unsafe partial class Director
             if (assigned.Off(target))
                 shared.MovePartner(i, place);
         }
-        joinMoves = pending.Remaining == 0 ? null : pending;
+        joinMoves = pending.Positions.Pending(pending.Remaining, keptJoinPosition) ? pending : null;
     }
 }

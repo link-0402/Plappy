@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Plappy.Library;
@@ -40,6 +41,29 @@ internal static class CacheScenarios
         Same("2P/Bench Hug", again.Places["HUG"], "its place");
         Check(!again.SetPlaces(new Dictionary<string, string> { ["Hug"] = "2P/Bench Hug" }), "the same places");
         Same(Path.Combine(root, "Hug", "s.sklb"), again.Skeletons()[AnimPaths.Skeleton("c0101")].Single(), "its skeleton");
+
+        var path = Path.Combine(root, "clip.plw");
+        static WireClip Figure(ushort race) => new()
+        {
+            Duration = 1, Race = race, Posed = false, Rigged = true,
+            Frames = [new Vector3[WireClip.Joints.Length]], Marks = [new Vector3[(int)Mark.Count]],
+        };
+        Same(null, WireClip.Cached(path), "sample a missing wireframe");
+        Figure(101).Save(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Same(null, WireClip.Cached(path), "a locked wireframe can be sampled again");
+            try
+            {
+                Figure(201).Save(path);
+                Check(false, "a locked wireframe could not be replaced");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        Check(WireClip.Cached(path) is { Race: 101 }, "the old wireframe survived a failed replacement");
+        Same(1, Directory.GetFiles(root).Length, "no temporary wireframes left behind");
+        Figure(201).Save(path);
+        Check(WireClip.Cached(path) is { Race: 201, Rigged: true }, "a complete replacement after unlocking");
     });
 
     public static void Changes() => InFolder((root, file) =>

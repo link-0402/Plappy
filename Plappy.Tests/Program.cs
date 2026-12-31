@@ -218,6 +218,8 @@ Support.Run(ViewSwitchScenarios.Command);
 Support.Run(ViewSwitchScenarios.Again);
 Support.Run(ViewSwitchScenarios.Partner);
 Support.Run(ViewSwitchScenarios.Pictures);
+Support.Run(WindowScenarios.Countdown);
+Support.Run(WindowScenarios.Tiles);
 Support.Run(LivePoseLimbScenarios.Reach);
 Support.Run(LiveHandContactScenarios.Follow);
 Support.Run(ContactTriangleScenarios.Run);

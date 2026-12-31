@@ -237,6 +237,7 @@ internal sealed unsafe partial class Director
     /// <summary>Another spot from the host's for someone who joined. The line-up goes on from the offset that is on you.</summary>
     private void Stand(Placement spot, Vector3 offset, float turn)
     {
+        keptJoinPosition = true;
         stage!.You!.Place = spot;
         ownSpot = spot;
         lineUp = new LineUp(offset, turn);

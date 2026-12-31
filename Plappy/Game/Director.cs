@@ -51,6 +51,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     private Kind kind;
     private PairSession? session;
     private OwnEmote? own;
+    private string? inheritedChair;
     private bool ownFailed, realEmotesInRun;
     private Vector3 began;
     private bool startedOn;
@@ -348,7 +349,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         leaving.AddRange((casting?.Added ?? []).Where(OnTheWay).Except(leaving));
         if (cast.Refuses([.. Seats(picks, you, leaving).Select(seat => seat.Spawn).OfType<CastSource>()], leaving, you) is { } refusal)
             return refusal;
-        Finish(string.Empty, owe: true, follows: true);
+        // The exact timeline isn't known until the cast is drawn. A mixed set of variants cannot promise a chair.
+        var nextRole = world ? animation.Roles.Where((_, i) => picks[i] is CastPick.You).FirstOrDefault() : null;
+        var nextKey = nextRole != null && nextRole.Keys().All(key => AnimPaths.PoseOf(key).Posture == Posture.Chair) ? nextRole.Key : null;
+        Finish(string.Empty, owe: true, follows: true, nextKey: nextKey);
         foreach (var partner in leaving)
         {
             // Whoever comes next may get their place, and their address with it.
@@ -369,6 +373,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             if (partners[i] is not { } partner)
             {
                 added.ForEach(cast.Remove);
+                EndLocalLoop(null, null);
                 return new Refusal(why!, ActorPlayer.Skeleton(player.At(you)) == null ? Cause.Passing : Cause.User);
             }
             added.Add(partner);
@@ -528,7 +533,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
                 if (kept != null && making.Anchor(making.People[0], ShoeHeight(), out _) is { } raised &&
                     CarryInvitePlace(kept, peer.Uid, new Standing(raised, yaw), there) is { } carryPlace)
                     (person.Place, placedFrom) = (carryPlace, raised);
-                if (Vector3.Distance(there, LineUp.Spot(placedFrom, yaw, person.Place).At) > LineUp.Reach)
+                if (!LineUp.CanShift(there, LineUp.Spot(placedFrom, yaw, person.Place).At, placedFrom))
                     return new Refusal($"{peer.Name} is too far away. Stand closer together first.", Cause.Passing);
             }
             if (FileStamp.Of(files.Main) is not { Length: > 0 and <= PairPacket.MaxFile } stamp || ModLibrary.Hash(files.Main) is not { } hash)
@@ -537,7 +542,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         }
 
         // Shared, the files only go on once everyone has said yes, which may take long, or never come.
-        Finish(string.Empty, owe: how == Kind.Solo, follows: true);
+        Finish(string.Empty, owe: how == Kind.Solo, follows: true, nextKey: how == Kind.GPose ? null : making.You?.Key);
         stage = making;
         redraws.Pay([you]);
         Start(how, animation.Name);
@@ -983,6 +988,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         var beginning = !startedOn;
         if (beginning)
         {
+            if (!ownFailed)
+                inheritedChair = null;
             startedOn = true;
             poseEditor.Reset(SavedTurns());
             Say(string.Empty);
@@ -1126,8 +1133,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (moving || lineUpFailed || session is not { Host: false } || !config.LineUp || lineUp == null && !heels.Ready)
             return true;
         var you = on.You!;
-        if (!startedOn)
-            KeepJoinPosition(you);
+        if (!keptJoinPosition)
+            KeepJoinPosition(you, now);
         // A chair can move the host after we first lined up. Follow it through the countdown too.
         if (!startedOn && (linedUp && !on.People[0].Chair || AnimPaths.PoseOf(OwnKey(you)).Posture == Posture.Emote))
             return true;
@@ -1143,7 +1150,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             return false;
         lineUp ??= new LineUp();
         var (spot, turn) = LineUp.Spot(hostAt, hostYaw, you.Place);
-        switch (lineUp.Next(you.Origin(character, yaw), at, yaw, character->GameObject.Rotation, spot, turn, now))
+        switch (lineUp.Next(you.Origin(character, yaw), at, yaw, character->GameObject.Rotation, spot, turn, now, hostAt))
         {
             case LineUpStep.Send:
                 PutOffset(lineUp.Offset, lineUp.Turn);
@@ -1381,7 +1388,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             return;
         }
         // A new invitation while something plays: the user said yes to it at Slappy's prompt, so it takes over.
-        Finish(string.Empty, follows: true);
+        Finish(string.Empty, follows: true, nextKey: joined.MyRole.Key);
         var making = new Stage(book, penumbra, redraws, cast, player, objects, log);
         foreach (var (role, i) in host.Roles.Select((role, i) => (role, i)))
             making.Add(new Participant
@@ -1458,11 +1465,32 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         Finish(string.Empty);
     }
 
+    // Called after the forced timeline is released. If a replacement never took over the seat, its previous pose can still be ours.
+    private void EndLocalLoop(Participant? you, string? nextKey)
+    {
+        var key = inheritedChair;
+        inheritedChair = null;
+        var character = player.At(0);
+        if (own == null || character == null || client.IsGPosing || PositionSceneChanging)
+            return;
+        var preparing = you?.ShownSince == 0;
+        if (you != null && own.MatchesLoop(character, OwnKey(you), player.Playing(0), preparing))
+            key = OwnKey(you);
+        else if (key == null || !own.MatchesLoop(character, key, player.Playing(0), false))
+            return;
+        if (ChairSit.Carry(OwnEmote.Current(character), nextKey, config.RealEmotes) && AnimPaths.PoseOf(key).Posture == Posture.Chair)
+            inheritedChair = key;
+        else
+            player.EndLocalLoop(own, key, preparing);
+    }
+
     /// <param name="over">Whether it came to its own end.</param>
     /// <param name="cause">For a problem.</param>
     /// <param name="owe">Whether another begins at once: the caller then sees to the <see cref="redraws"/> of those who aren't in it.</param>
     /// <param name="follows">Whether it ends for another, or another is to come right after it.</param>
-    private void Finish(string status, bool problem = false, string? tell = null, bool over = false, Cause cause = Cause.User, bool owe = false, bool follows = false)
+    /// <param name="nextKey">The next local role when switching directly.</param>
+    private void Finish(string status, bool problem = false, string? tell = null, bool over = false, Cause cause = Cause.User, bool owe = false,
+        bool follows = false, string? nextKey = null)
     {
         keys.SetLock(false);
         EndPose();
@@ -1483,6 +1511,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         var ending = stage;
         // A declined invitation must leave an already matching loop alone. Sitting or changing pose can precede playback.
         var endLoop = realEmotesInRun && (startedOn || own is { RequestedPose: true });
+        if (ending?.You?.Detour != null)
+            inheritedChair = null;
         // One still on the way was wanted for this only. Those who stand already stay in GPose; outside it, see EndVisits.
         foreach (var partner in casting?.Added ?? [])
             if (OnTheWay(partner))
@@ -1511,8 +1541,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (ending != null)
         {
             PutBack(ending);
-            ending.End(owe, endLoop && !client.IsGPosing && !PositionSceneChanging ? own : null);
+            ending.End(owe, you => EndLocalLoop(endLoop ? you : null, nextKey));
         }
+        else if (inheritedChair != null)
+            EndLocalLoop(null, nextKey);
         if (!owe)
             redraws.Pay();
         // Slappy first: with the animation's speed still told, it could put that back over their own.

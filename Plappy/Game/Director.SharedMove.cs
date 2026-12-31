@@ -109,7 +109,9 @@ internal sealed unsafe partial class Director
     {
         var available = startedOn && ready && config.LineUp && !moving && !lineUpFailed && lostSince == 0 &&
             OwnMoveProblem == null && stage!.You!.Detour == null && stage.People[0].Index >= 0;
-        if (shared.TakeMove(available) is not { } place || Host(out var yaw) is not { } host)
+        var yaw = 0f;
+        var anchor = available ? Host(out yaw) : null;
+        if (shared.TakeMove(available, anchor.HasValue) is not { } place || anchor is not { } host)
             return;
         var (at, turn) = LineUp.Spot(host, yaw, place);
         MoveTo(at, turn);

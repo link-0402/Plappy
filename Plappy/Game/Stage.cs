@@ -227,7 +227,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
         var host = player.At(first.Index);
         var drawn = Place(host, out yaw);
         // The invitation's distance check comes before the first measurement of an existing seat.
-        if (drawn == null || height is not { } shoes || first.State == Readiness.NoFile && first.Chair && OwnEmote.Current(host) == Posture.Chair)
+        if (drawn == null || height is not { } shoes || first.State == Readiness.NoFile && OwnEmote.Current(host) == Posture.Chair)
             return drawn;
         yaw = host->GameObject.Rotation;
         // No offset beyond the seat: Simple Heels isn't raising them here.
@@ -245,7 +245,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
         foreach (var person in people)
         {
             // Your native chair offset also applies while a standing role's timeline is held over that seat.
-            if (ground != null && person.Cast == null && (person.You || person == people[0] && person.Chair) &&
+            if (ground != null && person.Cast == null && (person.You || person == people[0]) &&
                 person.Index >= 0 && person.State is Readiness.Drawing or Readiness.Ready)
                 person.NoteSeat(player.At(person.Index));
             if (person.Index < 0 || person.Files == null || person.State is Readiness.Ready or Readiness.Failed)
@@ -630,7 +630,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
                 continue;
             var (spot, turn) = LineUp.Spot(at, hostYaw, person.Place);
             var off = Vector3.Distance(here, spot);
-            if (off < .01f && Math.Abs(LineUp.Wrap(turn - yaw)) < .01f || off > LineUp.Reach)
+            if (off < .01f && Math.Abs(LineUp.Wrap(turn - yaw)) < .01f || !LineUp.CanShift(here, spot, at))
             {
                 // Written every frame once it began: the game puts them back as it moves them.
                 if (person.MisplacedSince != long.MinValue)
@@ -759,7 +759,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
 
     /// <summary>Everything back as it was: the timelines let go, the files off, and everyone who had some drawn again.</summary>
     /// <param name="owe">Whether another begins at once, which may draw them again itself (<see cref="OwedRedraws"/>).</param>
-    public void End(bool owe, OwnEmote? emote)
+    public void End(bool owe, Action<Participant> endLocalLoop)
     {
         // Those last whose place someone else has by now: that may be another of these, whose hold isn't to be forgotten.
         foreach (var person in people.OrderBy(Replaced))
@@ -770,8 +770,8 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
             else
             {
                 player.Release(person.Last);
-                if (person is { You: true, Last: 0, Detour: null } && emote != null)
-                    player.EndLocalLoop(emote, person.Ground != null ? GroundSit.Key : person.Key, preparing: person.ShownSince == 0);
+                if (person is { You: true, Last: 0, Detour: null })
+                    endLocalLoop(person);
                 TurnBack(person);
             }
             if (person.Collection is { } collection)
