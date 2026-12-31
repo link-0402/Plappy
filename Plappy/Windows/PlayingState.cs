@@ -104,6 +104,8 @@ internal struct PlayingActions
     /// <summary>Slappy's DPS from the giver to the receiver (object indices) at a spot, by Slappy's number: to end if it runs, otherwise to start.</summary>
     public (int Giver, int Receiver, int Spot)? Dps;
 
+    public bool DpsSettings;
+
     /// <summary>
     /// One of Slappy's heart buttons was pressed: 0 climax, 1 cum or squirt, 2 clean up, 3 push out. With the two who are picked (object
     /// indices), whom it is for in GPose.

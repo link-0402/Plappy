@@ -31,11 +31,14 @@ internal sealed class SlappyLink : IDisposable
     private const int Version = 1;
 
     private readonly IPluginLog log;
+    private readonly ICommandManager commands;
+    private readonly ITargetManager targets;
     private readonly ICallGateSubscriber<int> version;
     private readonly ICallGateSubscriber<string> peers;
     private readonly ICallGateSubscriber<string[], int, string, string, string> send;
     private readonly ICallGateSubscriber<int[], object> holdPlace;
     private readonly ICallGateSubscriber<string, int, string, string, long, object> received;
+    private readonly ICallGateSubscriber<bool> enabled;
     private readonly ICallGateSubscriber<bool> dpsOn;
     private readonly ICallGateSubscriber<int, int, bool, bool, string> dpsStart;
     private readonly ICallGateSubscriber<object> dpsStop;
@@ -60,13 +63,16 @@ internal sealed class SlappyLink : IDisposable
     private long next;
     private bool warned;
 
-    public SlappyLink(IDalamudPluginInterface pi, IPluginLog log)
+    public SlappyLink(IDalamudPluginInterface pi, IPluginLog log, ICommandManager commands, ITargetManager targets)
     {
         this.log = log;
+        this.commands = commands;
+        this.targets = targets;
         version = pi.GetIpcSubscriber<int>("GrabbySlappy.Anim.Version");
         peers = pi.GetIpcSubscriber<string>("GrabbySlappy.Anim.Peers");
         send = pi.GetIpcSubscriber<string[], int, string, string, string>("GrabbySlappy.Anim.Send");
         holdPlace = pi.GetIpcSubscriber<int[], object>("GrabbySlappy.Anim.HoldPlace");
+        enabled = pi.GetIpcSubscriber<bool>("GrabbySlappy.IsEnabled");
         dpsOn = pi.GetIpcSubscriber<bool>("GrabbySlappy.Dps.IsOn");
         dpsStart = pi.GetIpcSubscriber<int, int, bool, bool, string>("GrabbySlappy.Dps.Live.Start");
         dpsStop = pi.GetIpcSubscriber<object>("GrabbySlappy.Dps.Live.Stop");
@@ -234,6 +240,33 @@ internal sealed class SlappyLink : IDisposable
     /// why not, or null.
     /// </summary>
     public string? EndDps(int partner, int spot, bool receive) => Call(() => end.InvokeFunc(partner, spot, receive), false) ? null : Over;
+
+    /// <summary>The live Start gate takes paired players only. A hand command starts on yourself when there's no target.</summary>
+    public string? StartSelfDps(int spot)
+    {
+        if (!Call(enabled.InvokeFunc, false))
+            return "Slappy & Grabby is disabled.";
+        if (!Call(dpsOn.InvokeFunc, false))
+            return "DPS is off in Slappy & Grabby.";
+        const string refused = "Slappy & Grabby couldn't start Self DPS.";
+        return Call<string?>(() =>
+        {
+            var target = targets.Target;
+            try
+            {
+                if (target != null)
+                    targets.Target = null;
+                return targets.Target == null && commands.ProcessCommand(spot == SlappyPanel.LeftHand ? "/slappy top lhand" : "/slappy top rhand") ? null : refused;
+            }
+            finally
+            {
+                if (target != null)
+                    targets.Target = target;
+            }
+        }, refused);
+    }
+
+    public bool OpenDpsSettings() => Call(() => commands.ProcessCommand("/slappy dps"), false);
 
     private const string Over = "it isn't running any more.";
 

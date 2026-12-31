@@ -134,6 +134,8 @@ internal sealed class PlayingControl
         SetSensitivity(did);
         if (did.Dps is var (giver, receiver, spot))
             (State.Slappy.Refused, refused) = (slappy.Toggle(giver, receiver, spot), Environment.TickCount64);
+        if (did.DpsSettings)
+            (State.Slappy.Refused, refused) = (slappy.OpenDpsSettings() ? null : "Slappy & Grabby couldn't open its DPS settings.", Environment.TickCount64);
         if (did.Heart is var (button, gives, receives))
         {
             var pressed = slappy.Press(button, gives, receives);

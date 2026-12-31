@@ -63,7 +63,7 @@ public sealed class Plugin : IDalamudPlugin
         penumbra = new PenumbraLink(pi, log);
         SilentSound.Root = () => penumbra.Root;
         mods = new ModLibrary(Path.Combine(folder, "scan-cache.json"), config, penumbra, framework, log);
-        slappy = new SlappyLink(pi, log);
+        slappy = new SlappyLink(pi, log, commands, targets);
         var heels = new HeelsLink(pi, commands);
         var glamourer = new GlamourerLink(pi, log);
         timelines = new TimelineSpeed(interop, log);
