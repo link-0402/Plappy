@@ -147,12 +147,21 @@ internal static class TimelineScenarios
         Check(!dance.Due(true, false, wait), "let the real emote arrive");
         Check(dance.Due(true, false, wait + 1), "retry a missing dance before forcing it under AnimLock");
         Check(!dance.Due(true, false, 3 * wait), "fall back if both attempts failed");
+        Check(dance.Due(true, false, 10 * wait, redrawn: true), "a redraw of an exhausted chair-backed fallback gets a fresh native request");
+        Check(!dance.Due(true, false, 11 * wait) && dance.Due(true, false, 11 * wait + 1), "time undrawn does not consume the next attempt");
         var arrived = new EmoteStart();
-        Check(arrived.Due(true, false, 0) && !arrived.Due(true, true, 50) && !arrived.Due(true, false, 2 * wait), "a lead-in counts even across a redraw");
+        Check(arrived.Due(true, false, 0) && !arrived.Due(true, true, 50) && !arrived.Due(true, false, 2 * wait), "a lead-in counts through a gap between timelines");
         var playing = new EmoteStart();
         Check(!playing.Due(true, true, 0) && !playing.Due(true, false, wait + 1), "leave an existing dance alone");
         var once = new EmoteStart();
         Check(once.Due(false, false, 0) && !once.Due(false, false, wait + 1), "never restart a one-shot");
+        Check(!once.Due(false, false, 2 * wait, redrawn: true), "a redraw does not restart a one-shot");
+        var redrawn = new EmoteStart();
+        Check(!redrawn.Due(true, true, 0, nativeLoop: true), "the game is playing a movable loop");
+        Check(!redrawn.Due(true, true, wait, nativeLoop: true, redrawn: true), "a redraw that keeps the loop needs no request");
+        Check(redrawn.Due(true, true, 2 * wait, redrawn: true), "recover native movement even when the new body still shows the timeline");
+        Check(!redrawn.Due(true, true, 3 * wait) && redrawn.Due(true, false, 3 * wait + 1), "give the recovered body the usual retry");
+        Check(!redrawn.Due(true, false, 5 * wait), "fall back after the new body's retry");
     }
 
     /// <summary>An emote that plays once and stays on at its end, from one round to the next.</summary>

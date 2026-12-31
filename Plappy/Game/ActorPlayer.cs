@@ -22,7 +22,8 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
     private const byte Loaded = 3;
 
     // Rest: what Plappy has the actor play once nothing else does.
-    private sealed record Held(nint Address, CharacterModes Mode, byte ModeParam, ushort Base, ushort Before, (int, int) Size, ushort Rest);
+    // NativePose is set when only the timeline is ours. Leave that mode to the game and Simple Heels.
+    private sealed record Held(nint Address, CharacterModes Mode, byte ModeParam, byte? NativePose, ushort Base, ushort Before, (int, int) Size, ushort Rest);
 
     private readonly Dictionary<int, Held> held = [];
     // The holds of GPose actors whose body went, for HoldAgain.
@@ -206,19 +207,22 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
     }
 
     /// <summary>Plays a timeline that loops on the actor and holds it there; the caller has checked <see cref="Problem"/>.</summary>
-    public void Force(int index, ushort timeline) => Force(index, timeline, timeline);
+    public void Force(int index, ushort timeline) => Force(index, timeline, timeline, localLoop: index == 0);
 
-    private void Force(int index, ushort timeline, ushort rest)
+    private void Force(int index, ushort timeline, ushort rest, bool localLoop = false)
     {
         var character = At(index);
         if (Skeleton(character) is not { } size)
             return;
         var before = held.GetValueOrDefault(index) is { } known && known.Address == (nint)character
             ? known with { Size = size, Rest = rest }
-            : new Held((nint)character, character->Mode, character->ModeParam, character->Timeline.BaseOverride, Playing(index), size, rest);
+            : new Held((nint)character, character->Mode, character->ModeParam,
+                localLoop && character->Mode is CharacterModes.EmoteLoop or CharacterModes.InPositionLoop ? character->EmoteController.CPoseState : null,
+                character->Timeline.BaseOverride, Playing(index), size, rest);
         held[index] = before;
         lost.Remove(index);
-        character->SetMode(CharacterModes.AnimLock, 0);
+        if (before.NativePose == null)
+            character->SetMode(CharacterModes.AnimLock, 0);
         character->Timeline.BaseOverride = rest;
         character->Timeline.TimelineSequencer.PlayTimeline(timeline);
     }
@@ -260,7 +264,7 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
             return;
         if (character->Timeline.BaseOverride == hold.Rest)
             character->Timeline.BaseOverride = hold.Base;
-        if (character->Mode == CharacterModes.AnimLock)
+        if (hold.NativePose == null && character->Mode == CharacterModes.AnimLock)
             character->SetMode(hold.Mode, hold.ModeParam);
     }
 
@@ -306,8 +310,12 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
         var character = At(index);
         if (character == null || (nint)character != hold.Address)
             return;
+        // The player can change pose or start another emote while only the timeline is held.
+        var resume = hold.NativePose == null || character->Timeline.BaseOverride == hold.Rest && Playing(index) == hold.Rest &&
+            character->Mode == hold.Mode && character->ModeParam == hold.ModeParam &&
+            (hold.Mode != CharacterModes.InPositionLoop || character->EmoteController.CPoseState == hold.NativePose);
         WriteBack(character, hold);
-        if (Skeleton(character) == hold.Size)
+        if (resume && Skeleton(character) == hold.Size)
             character->Timeline.TimelineSequencer.PlayTimeline(hold.Base != 0 ? hold.Base : hold.Before != 0 ? hold.Before : Idle);
     }
 
@@ -483,7 +491,7 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
         var character = At(index);
         if (character == null)
             return default;
-        var (mode, param) = held.TryGetValue(index, out var hold) ? (hold.Mode, hold.ModeParam) : (character->Mode, character->ModeParam);
+        var (mode, param) = held.TryGetValue(index, out var hold) && hold.NativePose == null ? (hold.Mode, hold.ModeParam) : (character->Mode, character->ModeParam);
         return (mode, param, mode == CharacterModes.InPositionLoop ? character->EmoteController.CPoseState : (byte)0);
     }
 
@@ -691,7 +699,9 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
     // Through the game's own call: on you, the lock also sets a condition that blocks emotes and more until it is told of the change.
     private static void WriteBack(Character* character, Held hold)
     {
-        character->Timeline.BaseOverride = hold.Base;
-        character->SetMode(hold.Mode, hold.ModeParam);
+        if (hold.NativePose == null || character->Timeline.BaseOverride == hold.Rest)
+            character->Timeline.BaseOverride = hold.Base;
+        if (hold.NativePose == null)
+            character->SetMode(hold.Mode, hold.ModeParam);
     }
 }

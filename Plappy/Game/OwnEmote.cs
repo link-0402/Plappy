@@ -33,15 +33,18 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         return true;
     }
 
-    /// <summary>Whether the game was just asked for this emote and needs time to start it.</summary>
-    public bool Ask(string key, bool showing, long now)
+    /// <summary>Whether to give the native emote time before forcing the timeline.</summary>
+    public bool Ask(TimelineInfo timeline, bool showing, long now, CharacterModes mode, bool redrawn)
     {
-        if (!start.Due(book.Timeline(key) is { Loops: true }, showing, now))
+        if (!start.Due(timeline.Loops, showing, now, mode is CharacterModes.EmoteLoop or CharacterModes.InPositionLoop, redrawn))
             return false;
         var agent = AgentEmote.Instance();
-        var emote = book.EmoteOf(key);
-        if (agent == null || emote == 0 || !agent->CanUseEmote(emote))
+        var emote = book.EmoteOf(timeline.Key);
+        if (emote == 0)
             return false;
+        // The new body can be visible before the game accepts emotes. Count the retry from this frame.
+        if (agent == null || !agent->CanUseEmote(emote))
+            return redrawn && timeline.Loops;
         agent->ExecuteEmote(emote, null, false, false);
         return true;
     }

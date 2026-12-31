@@ -978,12 +978,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             on.NextRound(now);
             player.StartOver();
         }
-        var key = OwnKey(you);
-        // Give the retry the same time as the first request before Stage.Play forces the timeline.
-        if (!ownFailed && you.Detour == null && AnimPaths.PoseOf(key).Posture == Posture.Emote &&
-            !player.Holds(you.Index) && own!.Ask(key, Wanted(you), now))
-            you.OffSince = now;
-        on.Play(elapsed, pace.Rate, now, kind == Kind.GPose);
+        on.Play(elapsed, pace.Rate, now, kind == Kind.GPose, ownFailed ? null : own);
         WatchLoop(on);
         var placed = Position(on, now);
         StartDps(on);

@@ -244,8 +244,9 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
             return;
         foreach (var person in people)
         {
-            if (ground != null && person.Cast == null && (person.You || person == people[0]) &&
-                person.Index >= 0 && person.Chair && person.State is Readiness.Drawing or Readiness.Ready)
+            // Your native chair offset also applies while a standing role's timeline is held over that seat.
+            if (ground != null && person.Cast == null && (person.You || person == people[0] && person.Chair) &&
+                person.Index >= 0 && person.State is Readiness.Drawing or Readiness.Ready)
                 person.NoteSeat(player.At(person.Index));
             if (person.Index < 0 || person.Files == null || person.State is Readiness.Ready or Readiness.Failed)
                 continue;
@@ -473,7 +474,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
     /// made. Whoever's own emote isn't playing it after a moment gets it from here, on this screen, unless they went on to something else
     /// (<see cref="Watch"/>).
     /// </summary>
-    public void Play(double elapsed, float rate, long now, bool force)
+    public void Play(double elapsed, float rate, long now, bool force, OwnEmote? emote)
     {
         player.Tick();
         // Whoever joins in goes last, by where the others are in this frame.
@@ -485,15 +486,23 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
                 person.Once.Away(now);
             if (person.Index < 0 || person.State != Readiness.Ready || person.Files is not { } files || book.Timeline(person.Key) is not { } timeline)
                 continue;
+            var character = player.At(person.Index);
+            var drawn = ActorPlayer.Skeleton(character) != null;
+            var redrawn = drawn && person.Undrawn;
+            person.Undrawn = !drawn;
             var on = Shows(person);
+            // Wait for the new body before asking again. Its time spent undrawn doesn't count against the request.
+            if (drawn && person.You && emote != null && person.Detour == null && person.Ground == null && !player.Holds(person.Index) &&
+                AnimPaths.PoseOf(person.Key).Posture == Posture.Emote && emote.Ask(timeline, on, now, character->Mode, redrawn))
+            {
+                person.OffSince = now;
+                on = Shows(person);
+            }
             if (on)
                 person.OffSince = 0;
             else if (person.OffSince == 0)
                 person.OffSince = now;
             // Drawn again, the clip starts over though it still shows, at a speed Slappy may set: it joins in too.
-            var drawn = ActorPlayer.Skeleton(player.At(person.Index)) != null;
-            var redrawn = drawn && person.Undrawn;
-            person.Undrawn = !drawn;
             if (redrawn)
                 person.Prop.Reset();
             var late = on && drawn && person.Detour == null && player.Holds(person.Index) && person.Prop.Due(player.PropStands(person.Index, files.Extra.Keys), now);
