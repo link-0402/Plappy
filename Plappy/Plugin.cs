@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ModLibrary mods;
     private readonly SlappyLink slappy;
     private readonly TimelineSpeed timelines;
+    private readonly MoveKeys moveKeys;
     private readonly ActorPlayer player;
     private readonly Cast cast;
     private readonly Director director;
@@ -48,7 +49,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework, IClientState client, IObjectTable objects, IDataManager data, IGameInteropProvider interop,
         IGamepadState gamepad, ITextureProvider textures, ITextureReadbackProvider readback, IGameGui gui, ITargetManager targets,
-        ICondition conditions, INotificationManager notifications, IPluginLog log)
+        ICondition conditions, INotificationManager notifications, ISigScanner scanner, IPluginLog log)
     {
         (this.pi, this.commands, this.framework, this.notifications, this.log) = (pi, commands, framework, notifications, log);
         var config = pi.GetPluginConfig() as Configuration ?? new Configuration();
@@ -67,11 +68,12 @@ public sealed class Plugin : IDalamudPlugin
         var heels = new HeelsLink(pi, commands);
         var glamourer = new GlamourerLink(pi, log);
         timelines = new TimelineSpeed(interop, log);
-        player = new ActorPlayer(objects, slappy, timelines, log);
+        moveKeys = new MoveKeys(gamepad, scanner, interop, log);
+        player = new ActorPlayer(objects, slappy, timelines, scanner, log);
         var presets = new PresetBook(Path.Combine(folder, "partner-presets.json"), Path.Combine(folder, "..", "InstantEdit", "partner-presets.json"));
         var sizes = new SizesLink(pi, log);
         cast = new Cast(config, presets, new PartnerSpawner(client, conditions, interop, log), penumbra, mods, glamourer, sizes, player, objects, client, log);
-        director = new Director(config, store, book, penumbra, mods, slappy, heels, cast, player, new GroundSit(book, penumbra, data, log), new MoveKeys(gamepad), objects, client, conditions, log);
+        director = new Director(config, store, book, penumbra, mods, slappy, heels, cast, player, new GroundSit(book, penumbra, data, log), moveKeys, objects, client, conditions, log);
         wires = new WireMaker(Path.Combine(folder, "wireframes"), director, penumbra, mods, data, player, log);
         pictures = new Pictures(Path.Combine(folder, "pictures"), textures);
         job = new PictureJob(config, director, wires, player, pictures, store, gui, textures, readback, client, log);
@@ -154,9 +156,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private void Tick(IFramework _)
     {
-        director.LookAgain();
         try
         {
+            director.LookAgain();
             mods.Tick();
             director.ObserveMoveLoop();
             director.Tick();
@@ -165,20 +167,22 @@ public sealed class Plugin : IDalamudPlugin
             queue.Tick();
             wires.Tick();
             job.Tick();
+            // The game's own update comes next, then the windows.
+            director.LookAgain();
         }
         catch (Exception e)
         {
+            moveKeys.SetLock(false);
             log.Error(e, "Plappy's tick failed.");
         }
-        // The game's own update comes next, then the windows.
-        director.LookAgain();
     }
 
     public void Dispose()
     {
+        framework.Update -= Tick;
+        moveKeys.Dispose();
         bridge?.Dispose();
         commands.RemoveHandler(Command);
-        framework.Update -= Tick;
         slappy.Received -= director.Receive;
         director.Notice -= Tell;
         queue.Notice -= Tell;

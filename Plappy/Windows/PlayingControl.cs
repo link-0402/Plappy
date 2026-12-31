@@ -128,6 +128,11 @@ internal sealed class PlayingControl
             position.Who = who;
         if (did.Handles)
             position.ToggleMode(false);
+        if (did.LockMovement && director.MovementLockProblem == null)
+        {
+            config.LockMovement = !config.LockMovement;
+            save();
+        }
         if (did.KeepPositions)
         {
             config.KeepPositions = !config.KeepPositions;
@@ -196,6 +201,8 @@ internal sealed class PlayingControl
         State.Places = position.Places;
         State.Handles = position.IsOpen && !position.Posing;
         State.KeepPositions = config.KeepPositions;
+        State.LockMovement = config.LockMovement;
+        State.MovementLockProblem = director.MovementLockProblem;
         State.LivePose = position.Posing;
         // For the speed, also with Slappy's section closed. Not with every window closed: Slappy has to work it out each time it is asked.
         if (Seen)

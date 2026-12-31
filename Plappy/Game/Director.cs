@@ -51,7 +51,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     private Kind kind;
     private PairSession? session;
     private OwnEmote? own;
-    private bool ownFailed;
+    private bool ownFailed, realEmotesInRun;
     private Vector3 began;
     private bool startedOn;
     // When everyone of a casting was there, but for a redraw.
@@ -130,6 +130,12 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         Kind.World => stage != null ? stage.You != null : casting?.Picks.Any(pick => pick is CastPick.You) == true,
         _ => true,
     };
+
+    public string? MovementLockProblem => !keys.CanLock ? "Movement lock is unavailable in this game version."
+        : !Active || !YouPlay || client.IsGPosing ? "Movement lock is available when your character takes part outside GPose." : null;
+
+    private void RefreshMovementLock() =>
+        keys.SetLock(config.LockMovement && MovementLockProblem == null && !picturePlayback && player.At(0) != null && Blocked() == null);
 
     /// <summary>What it is waiting for, or how the last one ended.</summary>
     public string Status { get; private set; } = string.Empty;
@@ -724,6 +730,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         Title = title;
         PlayingId = null;
         ForgetEntry();
+        realEmotesInRun = false;
         BeginOwn();
         (length, repeats, round) = (0, false, 0);
         startedOn = false;
@@ -736,10 +743,15 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (Joined)
             TakeOffset();
         began = player.At(0) is var character && character != null ? character->GameObject.Position : default;
+        RefreshMovementLock();
         Say("Getting ready…");
     }
 
-    private void BeginOwn() => (own, ownFailed) = (new OwnEmote(book), !config.RealEmotes || !YouPlay);
+    private void BeginOwn()
+    {
+        (own, ownFailed) = (new OwnEmote(book), !config.RealEmotes || !YouPlay);
+        realEmotesInRun |= !ownFailed;
+    }
 
     /// <summary>Why your character can't take part now, or null. Not for GPose, where only copies play.</summary>
     private string? Blocked() => client.IsPvPExcludingDen ? "Animations don't play in PvP."
@@ -764,6 +776,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
 
     public void Tick()
     {
+        RefreshMovementLock();
         var now = Now;
         if (previousPositions is { } kept && (!kept.InScene(client.TerritoryType, client.IsGPosing) || PositionSceneChanging))
             ClearKeptPositions();
@@ -1382,7 +1395,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         (length, repeats) = (host.Round / 1000.0, host.Round > 0);
         Enter(host, making.You!);
         dps.AddRange(host.Dps);
-        Notice?.Invoke($"\"{host.Name}\" is getting ready. Moving ends it.", false);
+        Notice?.Invoke($"\"{host.Name}\" is getting ready." + (keys.Locked ? " Movement is locked." : " Moving ends it."), false);
         if (book.Timeline(joined.MyRole.Key) == null)
             Fail(new Refusal("Your game has no such animation.", Cause.Flaw), "Their game doesn't know this animation.");
     }
@@ -1448,6 +1461,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     /// <param name="follows">Whether it ends for another, or another is to come right after it.</param>
     private void Finish(string status, bool problem = false, string? tell = null, bool over = false, Cause cause = Cause.User, bool owe = false, bool follows = false)
     {
+        keys.SetLock(false);
         if (stage == null && casting == null)
         {
             if (!owe)
@@ -1491,7 +1505,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (ending != null)
         {
             PutBack(ending);
-            ending.End(owe);
+            ending.End(owe, realEmotesInRun && !client.IsGPosing && !PositionSceneChanging ? own : null);
         }
         if (!owe)
             redraws.Pay();

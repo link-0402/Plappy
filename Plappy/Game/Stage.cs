@@ -759,7 +759,7 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
 
     /// <summary>Everything back as it was: the timelines let go, the files off, and everyone who had some drawn again.</summary>
     /// <param name="owe">Whether another begins at once, which may draw them again itself (<see cref="OwedRedraws"/>).</param>
-    public void End(bool owe)
+    public void End(bool owe, OwnEmote? emote)
     {
         // Those last whose place someone else has by now: that may be another of these, whose hold isn't to be forgotten.
         foreach (var person in people.OrderBy(Replaced))
@@ -770,6 +770,8 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
             else
             {
                 player.Release(person.Last);
+                if (person is { You: true, Last: 0, Detour: null } && emote != null)
+                    player.EndLocalLoop(emote, person.Ground != null ? GroundSit.Key : person.Key, preparing: person.ShownSince == 0);
                 TurnBack(person);
             }
             if (person.Collection is { } collection)

@@ -19,6 +19,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
 
     private long next;
     private int steps;
+    private Posture? seatStarted;
 
     private readonly EmoteStart start = new();
     private readonly StandUp stand = new();
@@ -30,7 +31,13 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         stand.LeavingSeat(now) && current == Posture.Stand && !walking;
 
     /// <summary>Ask for a chair the way /sit does, including its fallback to the ground.</summary>
-    private static bool TrySit() => TryEmote(Sit);
+    private bool TrySit()
+    {
+        if (!TryEmote(Sit))
+            return false;
+        seatStarted = Posture.Chair;
+        return true;
+    }
 
     private static bool TryEmote(ushort id)
     {
@@ -94,8 +101,26 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         if (posture != Posture.Ground)
             return false;
         if (agent->CanUseEmote(GroundSit))
+        {
             agent->ExecuteEmote(GroundSit, null, false, false);
+            seatStarted = Posture.Ground;
+        }
         return true;
+    }
+
+    public bool MatchesLoop(Character* you, string key, ushort timeline, bool preparing)
+    {
+        if (you->Mode == CharacterModes.EmoteLoop)
+            return book.Timeline(key) is { Loops: true } && book.EmoteOf(key) is > 0 and var id && you->EmoteController.EmoteId == id;
+        if (you->Mode != CharacterModes.InPositionLoop)
+            return false;
+        var current = Current(you);
+        // /sit can settle into a ground sit before Stage picks the fallback clip.
+        if (preparing && (current == seatStarted || seatStarted == Posture.Chair && current == Posture.Ground))
+            return true;
+        var (posture, number) = AnimPaths.PoseOf(key);
+        return current == posture && (book.Plays(timeline, key) ||
+            PoseIndex(you, key, number) == you->EmoteController.CPoseState);
     }
 
     /// <summary>The posture someone is in; an emote for anything that is none.</summary>
@@ -117,11 +142,9 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         var kind = you->EmoteController.GetPoseKind();
         if (kind < 0)
             return true;
-        // The game's own order: in bed the second pose comes first.
-        var info = PoseTypeInfoList.Instance()->PoseTypeInfo[kind];
-        var pose = number == 0 ? 0 : info.EmotesSpan.IndexOf(book.PoseEmote(key)) + 1;
+        var pose = PoseIndex(key, number, kind);
         // Another set of poses, such as those with the weapon drawn.
-        if (number != 0 && pose == 0)
+        if (pose < 0)
             return false;
         ref var remembered = ref PlayerState.Instance()->SelectedPoses[kind];
         if (you->EmoteController.CPoseState == pose)
@@ -131,6 +154,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
             return true;
         }
         var before = remembered;
+        var info = PoseTypeInfoList.Instance()->PoseTypeInfo[kind];
         if (!agent->CanUseEmote(ChangePose))
             return true;
         remembered = (byte)(pose == 0 ? info.PoseCount : pose - 1);
@@ -138,5 +162,18 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         if (remembered != pose)
             remembered = before;
         return true;
+    }
+
+    private int PoseIndex(Character* you, string key, int number) => you->EmoteController.GetPoseKind() is >= 0 and var kind
+        ? PoseIndex(key, number, kind) : -1;
+
+    private int PoseIndex(string key, int number, int kind)
+    {
+        if (number == 0)
+            return 0;
+        // The game's own order: in bed the second pose comes first.
+        var info = PoseTypeInfoList.Instance()->PoseTypeInfo[kind];
+        var index = info.EmotesSpan.IndexOf(book.PoseEmote(key));
+        return index < 0 ? -1 : index + 1;
     }
 }

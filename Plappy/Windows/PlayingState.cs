@@ -61,6 +61,8 @@ internal sealed class PlayingState
     /// <summary>Whether the handles in the world are shown.</summary>
     public bool Handles { get; set; }
     public bool KeepPositions { get; set; }
+    public bool LockMovement { get; set; }
+    public string? MovementLockProblem { get; set; }
     public bool LivePose { get; set; }
 
     public SlappyState Slappy { get; } = new();
@@ -79,6 +81,7 @@ internal struct PlayingActions
     /// <summary>Opens or closes the handles in the world.</summary>
     public bool Handles;
     public bool KeepPositions;
+    public bool LockMovement;
     public bool LivePose;
 
     /// <summary>A new speed.</summary>

@@ -1,5 +1,6 @@
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.Havok.Animation.Playback.Control.Default;
@@ -13,13 +14,16 @@ namespace Plappy.Game;
 /// when it is let go. A clip that moves bones the actor hasn't crashes the game later, so <see cref="Problem"/> comes before every play and a
 /// redraw takes the hold off until the new body is checked. Every call looks the actor up again. Framework thread only.
 /// </summary>
-internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy, TimelineSpeed timelines, IPluginLog log)
+internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy, TimelineSpeed timelines, ISigScanner scanner, IPluginLog log)
 {
     private const ushort Idle = 3;
+    // The local emote cancellation routine clears the controller and tells the game to leave the loop.
+    private const string CancelEmote = "40 53 48 83 EC 30 66 83 79 14 00 48 8B D9 75 ?? 33 C9 E8 ?? ?? ?? ?? 48 85 C0";
     private const float DurationTolerance = 1e-3f;
     private const int MaxControls = 64;
     // A draw object's load state once it is there with all it needs.
     private const byte Loaded = 3;
+    private readonly delegate* unmanaged<EmoteController*, void> cancelEmote = FindCancelEmote(scanner, log);
 
     // Rest: what Plappy has the actor play once nothing else does.
     // NativePose is set when only the timeline is ours. Leave that mode to the game and Simple Heels.
@@ -317,6 +321,22 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
         WriteBack(character, hold);
         if (resume && Skeleton(character) == hold.Size)
             character->Timeline.TimelineSequencer.PlayTimeline(hold.Base != 0 ? hold.Base : hold.Before != 0 ? hold.Before : Idle);
+    }
+
+    /// <summary>End the emote for the local role after releasing Plappy's timeline and before removing the animation files.</summary>
+    public void EndLocalLoop(OwnEmote emote, string key, bool preparing)
+    {
+        var character = At(0);
+        if (cancelEmote != null && character != null && emote.MatchesLoop(character, key, Playing(0), preparing))
+            cancelEmote(&character->EmoteController);
+    }
+
+    private static delegate* unmanaged<EmoteController*, void> FindCancelEmote(ISigScanner scanner, IPluginLog log)
+    {
+        if (scanner.TryScanText(CancelEmote, out var address))
+            return (delegate* unmanaged<EmoteController*, void>)address;
+        log.Warning("Plappy couldn't find the game's emote cancellation function.");
+        return null;
     }
 
     /// <summary>

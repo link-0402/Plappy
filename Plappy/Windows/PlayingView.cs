@@ -262,6 +262,10 @@ internal sealed class PlayingView
         if (Chip.Draw("##live-pose", "LivePose", state.LivePose))
             did.LivePose = true;
         Ui.Tooltip("Pose your own hands and feet with Simple Heels.");
+        ImGui.SameLine();
+        var canLock = state.MovementLockProblem == null;
+        did.LockMovement = Chip.Draw("##lock-movement", "Lock movement", canLock && state.LockMovement, canLock, icon: FontAwesomeIcon.Lock);
+        Ui.Tooltip(state.MovementLockProblem ?? "Block your character's movement during playback. You can still reposition with Plappy's Move controls.");
         if (state.MoveProblem is { } problem)
         {
             Ui.HintWrapped(problem);
