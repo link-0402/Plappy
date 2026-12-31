@@ -29,7 +29,8 @@ internal sealed unsafe partial class Director
     // Heels draws you where you were moved only later.
     private long othersStayUntil;
 
-    private bool Joined => session is { Host: false } && stage != null;
+    /// <summary>Whether the current animation was joined from a partner's invitation.</summary>
+    public bool Joined => session is { Host: false } && stage != null;
 
     public MoveLoop LocalLoop { get; } = new();
     private Vector3? localSeat;

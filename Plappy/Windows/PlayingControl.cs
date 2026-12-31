@@ -86,7 +86,7 @@ internal sealed class PlayingControl
     /// <summary>Every frame before the windows are drawn, also while they are closed.</summary>
     public void Frame()
     {
-        views?.Frame((director.Active || Coming != null) && !job.Running);
+        views?.Frame((director.Active || Coming != null) && !job.Running, director.Joined ? director.Run : null);
         if (held is { } it && (it.Run != director.Run || it.Shared != director.SharedMovement || it.Who != position.Who))
         {
             LetGo();
