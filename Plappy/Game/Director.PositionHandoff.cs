@@ -30,6 +30,9 @@ internal sealed unsafe partial class Director
 
     private Standing? StandingOf(Participant person) => Stage.Place(player.At(person.Index), out var yaw) is { } at ? new Standing(at, yaw) : null;
 
+    private bool StillPresent(Participant person) => person.Address != 0 && (nint)player.At(person.Index) == person.Address &&
+        cast.Of(person.Index) == person.Cast;
+
     private PositionHandoff? CapturePositions()
     {
         if (!config.KeepPositions || picturePlayback || !startedOn || stage is not { } on ||
@@ -43,7 +46,7 @@ internal sealed unsafe partial class Director
         var hostAt = session == null ? null : Host(out hostYaw);
         foreach (var person in on.People)
         {
-            if (person.Index < 0 || Casts && (nint)player.At(person.Index) != person.Address ||
+            if (person.Index < 0 || Casts && !StillPresent(person) ||
                 person.Entity is { } entity && objects[person.Index]?.EntityId != entity)
                 continue;
             if (StandingOf(person) is not { } standing)

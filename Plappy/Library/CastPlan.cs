@@ -27,8 +27,11 @@ internal abstract record CastPick
     /// <summary>Your copy there.</summary>
     internal sealed record You : CastPick;
 
-    /// <summary>An actor already in the scene.</summary>
-    internal sealed record Actor(int Index, nint Address) : CastPick;
+    /// <summary>The game can reuse both the slot and the address when a Plappy partner is replaced.</summary>
+    internal sealed record Actor(int Index, nint Address, int? CastId = null) : CastPick
+    {
+        public bool Matches(nint address, int? castId) => Address != 0 && Address == address && CastId == castId;
+    }
 
     /// <summary>A partner Plappy adds.</summary>
     internal sealed record New(CastSource Source) : CastPick;

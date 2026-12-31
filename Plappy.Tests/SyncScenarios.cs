@@ -93,6 +93,17 @@ internal static class SyncScenarios
         Same(host.StartAt + 49_200, second.StartAt, "from the same moment, by the fastest packet");
         second.Gone("uid0");
         Same(SessionStage.Ended, second.Stage, "ends with the host");
+
+        host = PairSession.Invite(packet, 0);
+        foreach (var uid in new[] { "uid1", "uid2" })
+            host.Receive(uid, new JoinPacket(packet.Session, JoinStage.Missing, ""), 0, 10);
+        Same("uid1 uid2 uid1 uid2 uid1 uid2", string.Join(' ', Enumerable.Range(0, 6).Select(_ => host.NextCarrier(_ => true))),
+            "both missing partners get repeated attempts");
+        Same("uid2", host.NextCarrier(uid => uid == "uid2"), "skip a partner without a carrier path");
+        host.Receive("uid2", new JoinPacket(packet.Session, JoinStage.Ready, ""), 0, 30);
+        host.Receive("uid2", new JoinPacket(packet.Session, JoinStage.Missing, ""), 20, 40);
+        Same(null, host.NextCarrier(uid => uid == "uid2"), "a delayed answer cannot restart a completed transfer");
+        Same("uid1", host.NextCarrier(_ => true), "keep trying for the remaining partner");
     }
 
     public static void Refusals()
@@ -113,11 +124,14 @@ internal static class SyncScenarios
         host.Gone("uid1");
         Same(SessionStage.Preparing, host.Stage, "someone who hasn't answered can't leave");
         var joiner = PairSession.Join(packet, "uid0", "uid1", 0)!;
-        joiner.Receive("uid0", packet with { Start = 5, Roles = [packet.Roles[0], packet.Roles[1] with { Hash = new string('A', 40) }] }, 0, 10);
-        Same(Hash, joiner.MyRole.Hash, "the file can't be changed after the invitation");
-        joiner = PairSession.Join(packet, "uid0", "uid1", 0)!;
-        joiner.Receive("uid0", packet with { Start = 5, Dps = [new DpsLink(0, 1, 0)] }, 0, 10);
-        Check(joiner is { Stage: SessionStage.Playing, Packet.Dps.Count: 0 }, "nor can a DPS be added");
+        var role = packet.Roles[1];
+        foreach (var changed in new[] { role with { Hash = new string('A', 40) }, role with { Size = 42 }, role with { Uid = "uid2" }, role with { Key = "emote/dance" } })
+        {
+            joiner.Receive("uid0", packet with { Start = 5, Roles = [packet.Roles[0], changed], Pace = new Pace(0, 2, 5) }, 0, 1000);
+            Check(joiner.Stage == SessionStage.Preparing && joiner.MyRole == role, "changed roles cannot start the agreed animation");
+        }
+        joiner.Receive("uid0", packet with { Start = 500, Dps = [new DpsLink(0, 1, 0)] }, 100, 1050);
+        Check(joiner is { Stage: SessionStage.Playing, StartAt: 600, Packet.Dps.Count: 0 }, "only the agreed packet sets the clock, without adding a DPS");
     }
 
     public static void Consent()

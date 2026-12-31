@@ -27,7 +27,7 @@ internal sealed class PlayingControl
     private (string? Of, string Title) starting = (null, string.Empty);
 
     // For whom the names were made, and when they are looked at again.
-    private (int Run, int People, bool Group, bool Shared) castFor;
+    private (int Run, int People, bool Group, bool Shared, int Ready, bool Self, bool Started) castFor;
     private long nextCast;
     // When it is looked at again whether the speed can be set and who sets the pace, which goes through everyone each time.
     private long nextPace;
@@ -35,7 +35,7 @@ internal sealed class PlayingControl
     // When a DPS didn't start or end.
     private long refused;
     // Keep the drag with the same person in the same run, also when the next animation has the same title or no library id.
-    private (int Who, Vector3 At, float Yaw, int Run, bool Shared)? held;
+    private (int Who, Vector3 At, float Yaw, int Run, bool Shared, int? CastKey)? held;
     // Whether what is held was for the animation before, and has to be let go first.
     private bool spent;
 
@@ -87,7 +87,7 @@ internal sealed class PlayingControl
     public void Frame()
     {
         views?.Frame((director.Active || Coming != null) && !job.Running, director.Joined ? director.Run : null);
-        if (held is { } it && (it.Run != director.Run || it.Shared != director.SharedMovement || it.Who != position.Who))
+        if (held is { } it && (it.Run != director.Run || it.Shared != director.SharedMovement || it.Who != position.Who || it.CastKey != CastKey(it.Who)))
         {
             LetGo();
             spent = true;
@@ -173,9 +173,10 @@ internal sealed class PlayingControl
     {
         var group = director.Grouped;
         var shared = director.SharedMovement;
-        if (castFor != (director.Run, director.People.Count, group, shared) || Environment.TickCount64 >= nextCast)
+        var current = (director.Run, director.People.Count, group, shared, director.ReadyRevision, group && director.CanMoveSelf, director.Started);
+        if (castFor != current || Environment.TickCount64 >= nextCast)
         {
-            castFor = (director.Run, director.People.Count, group, shared);
+            castFor = current;
             nextCast = Environment.TickCount64 + 1000;
             State.Movable = group || shared ? director.MoveNames : ["You"];
             State.PickProblems = shared ? new string?[State.Movable.Count] : [];
@@ -238,6 +239,8 @@ internal sealed class PlayingControl
         return MathF.Atan2(Vector3.Dot(looks, right), Vector3.Dot(looks, away));
     }
 
+    private int? CastKey(int who) => director.Grouped ? director.KeyOf(who) : null;
+
     /// <summary>Has whoever is picked go where the pad, the lever and the dial say, as far as this frame takes them.</summary>
     private void Move(in PlayingActions did)
     {
@@ -249,7 +252,7 @@ internal sealed class PlayingControl
         var target = held is { } before && before.Who == State.Who ? (before.At, before.Yaw) : drawn;
         if (Step(did, drawn.At, ref target))
             director.MoveSelected(State.Who, target.At, target.Yaw);
-        held = (State.Who, target.At, target.Yaw, director.Run, director.SharedMovement);
+        held = (State.Who, target.At, target.Yaw, director.Run, director.SharedMovement, CastKey(State.Who));
     }
 
     /// <summary>One frame of the same camera-relative drag in the panel and the small overlay.</summary>

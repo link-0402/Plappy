@@ -804,6 +804,8 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
         }
 
         // The address doesn't tell: the game gives it again with the place.
-        bool Replaced(Participant person) => person.Entity is { } entity && objects[person.Last]?.EntityId != entity;
+        bool Replaced(Participant person) => person.Last >= ActorPlayer.FirstGPose &&
+            (cast.Of(person.Last) != person.Cast || objects.GetObjectAddress(person.Last) != person.Address) ||
+            person.Entity is { } entity && objects[person.Last]?.EntityId != entity;
     }
 }

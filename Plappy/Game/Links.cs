@@ -173,8 +173,7 @@ internal sealed class SlappyLink : IDisposable
         // Asked every tick while something plays: without Slappy each call would throw.
         if (!Loaded)
             return false;
-        Call(() => { holdPlace.InvokeAction(indexes); return true; }, false);
-        return true;
+        return Call(() => { holdPlace.InvokeAction(indexes); return true; }, false);
     }
 
     /// <summary>

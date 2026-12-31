@@ -18,7 +18,7 @@ internal sealed class PositionWindow : ToolWindow
     private bool editPose;
     // Who it is on, whatever their place in the list is by now.
     private int key = int.MinValue;
-    private int? sharedRun;
+    private (int Run, bool Grouped, bool Shared) selection;
 
     public PositionWindow(Director director, LivePosePanel pose) : base("Position###plappy-position")
     {
@@ -32,14 +32,18 @@ internal sealed class PositionWindow : ToolWindow
     {
         get
         {
-            int? run = director.SharedMovement ? director.Run : null;
-            if (run != sharedRun)
+            var current = (director.Run, director.Grouped, director.SharedMovement);
+            if (current != selection)
             {
                 gizmo.End();
-                (sharedRun, key) = (run, run == null ? int.MinValue : 0);
+                if (current.SharedMovement || selection.Shared)
+                    key = current.SharedMovement ? 0 : int.MinValue;
+                selection = current;
             }
-            if (run != null)
+            if (selection.Shared)
                 return key;
+            if (!selection.Grouped)
+                return 0;
             if (director.WhoIs(key) < 0)
                 Who = 0;
             return Math.Max(0, director.WhoIs(key));

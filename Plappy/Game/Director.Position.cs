@@ -81,6 +81,8 @@ internal sealed unsafe partial class Director
 
     private static bool Placeable(CastActor partner) => partner.Stage == CastStage.Ready;
 
+    public int ReadyRevision => cast.ReadyRevision;
+
     /// <summary>Those of the animation that plays with a cast, each with their role; the first is the one the others stand by.</summary>
     public IReadOnlyList<string> GroupNames => GroupPlays && group is { } playing
         ? [.. stage!.People.Zip(playing.Order, (person, role) => $"{playing.Animation.Roles[role].Name}: {person.Name}")] : [];
@@ -153,7 +155,11 @@ internal sealed unsafe partial class Director
             MoveTo(at, yaw);
             return;
         }
-        MovePlacedActor(player.At(index), at, yaw);
+        var character = player.At(index);
+        // The anchor, or a scene actor who was already aligned, may never have been moved automatically.
+        if (client.IsGPosing && stage?.People.FirstOrDefault(person => person.Index == index) is { Cast: null } scene)
+            scene.Before ??= ActorPlace.Of(character);
+        MovePlacedActor(character, at, yaw);
     }
 
     private static void MovePlacedActor(Character* character, Vector3 at, float yaw)

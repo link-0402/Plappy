@@ -20,6 +20,10 @@ internal static class CastScenarios
         Same("You can take one role only.", CastPlan.Problem([You, New(Copy), You]), "you twice");
         Same("Everyone can take one role only.", CastPlan.Problem([Actor(201), You, Actor(201)]), "an actor twice");
         Same(null, CastPlan.Problem([Actor(201), Actor(202)]), "two actors");
+        var picked = new CastPick.Actor(201, 0x1234, 7);
+        Check(picked.Matches(0x1234, 7) && !picked.Matches(0x4321, 7), "a cast pick needs its original actor");
+        Check(!picked.Matches(0x1234, null) && !picked.Matches(0x1234, 8), "a removed cast pick cannot select a replacement at the same address");
+        Check(!new CastPick.Actor(201, 0x1234).Matches(0x1234, 8), "a scene pick cannot become a spawned partner");
         Same(null, CastPlan.Problem([You, .. Enumerable.Repeat(New(Copy), CastPlan.MostNew)]), "the most new partners");
         Same("Plappy can add 5 partners at most.", CastPlan.Problem([You, .. Enumerable.Repeat(New(Copy), CastPlan.MostNew + 1)]), "one more");
     }

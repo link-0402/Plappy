@@ -144,6 +144,8 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
     /// <summary>In the order they were added, the failed ones too until they are removed.</summary>
     public IReadOnlyList<CastActor> Actors => members;
 
+    public int ReadyRevision { get; private set; }
+
     /// <summary>The partner at an object index; null for any other actor.</summary>
     public CastActor? Of(int index) => At(index);
 
@@ -478,7 +480,10 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
                 member.Gone |= !member.Redrawn || !drawn || waited > RedrawTime;
                 // Drawn for this long with another body than Glamourer names, that is the one they have.
                 if (member.Gone && member.Frames >= LookFrames && (Settled(member.Index) || drawn && waited > BodyWait))
+                {
                     Begin(member, CastStage.Ready);
+                    ReadyRevision++;
+                }
                 else if (waited > LookLimit)
                     Fail(member, $"{member.Label} never appeared again with their look.");
                 return;
@@ -503,9 +508,21 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
             Fail(member, member.File.Result.Problem ?? "The MCDF file couldn't be read.");
             return;
         }
+        // The source can be redrawn and the area can fill up while the file is unpacking.
         if (!Holds(member.Original))
         {
             Fail(member, "Your character isn't here any more.");
+            return;
+        }
+        if (ActorPlayer.Skeleton(player.At(member.Original.Index)) == null)
+        {
+            if (waited > ReadLimit)
+                Fail(member, "Your character isn't drawn.");
+            return;
+        }
+        if (PartnerSpawner.Crowded(player.At(member.Original.Index)))
+        {
+            Fail(member, Crowded);
             return;
         }
         member.Header = load.Header;
@@ -582,7 +599,15 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
 
     private static void Begin(Member member, CastStage stage) => (member.Stage, member.Since, member.Frames, member.Gone) = (stage, 0, 0, false);
 
-    private static void Fail(Member member, string why) => (member.Stage, member.Problem) = (CastStage.Failed, why);
+    private void Fail(Member member, string why)
+    {
+        if (member.Stage == CastStage.Ready)
+            ReadyRevision++;
+        (member.Stage, member.Problem) = (CastStage.Failed, why);
+        // A failed manual addition can stay in the list. No actor needs the extracted files yet.
+        if (member.Index < 0)
+            Drop(member);
+    }
 
     private static void Missed(Member member, string what)
     {
@@ -693,9 +718,13 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
     {
         if (member.File is not { } file)
             return;
-        member.Reading!.Cancel();
+        member.File = null;
+        var reading = member.Reading!;
+        member.Reading = null;
+        reading.Cancel();
         dropping = Task.WhenAll(dropping, file.ContinueWith(done =>
         {
+            reading.Dispose();
             if (done is { IsCompletedSuccessfully: true, Result: ({ } load, _) } && Folders.Drop(load.Folder) is { } problem)
                 log.Debug($"An MCDF's files couldn't be deleted: {problem}");
         }, TaskScheduler.Default));

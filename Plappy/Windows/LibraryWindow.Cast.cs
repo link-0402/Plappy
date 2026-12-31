@@ -48,12 +48,12 @@ internal sealed partial class LibraryWindow
             var (before, had) = (picks, picks.Any(pick => pick is CastPick.You));
             picks = [.. animation.Roles.Select((_, i) => i < before.Length ? before[i] : before.Length == 0 && i == myRole ? new CastPick.You() : DefaultPartner)];
             // With fewer roles than before, you stay in it.
-            if (had && !picks.Any(pick => pick is CastPick.You))
+            if (had && picks.Length > 0 && !picks.Any(pick => pick is CastPick.You))
                 picks[^1] = new CastPick.You();
         }
         // The rest of the window goes by the role you have.
         if (Array.FindIndex(picks, pick => pick is CastPick.You) is >= 0 and var mine)
-            myRole = mine;
+            TakeMyRole(mine);
         for (var i = 0; i < picks.Length; i++)
             if (picks[i] is CastPick.Actor actor && (!director.Holds(actor) || !director.MayPlay(actor.Index)))
                 picks[i] = DefaultPartner;
@@ -67,7 +67,7 @@ internal sealed partial class LibraryWindow
                 picks[i] = DefaultPartner;
         picks[role] = pick;
         if (pick is CastPick.You)
-            myRole = role;
+            TakeMyRole(role);
     }
 
     private string PickName(CastPick pick) => pick switch
@@ -103,7 +103,7 @@ internal sealed partial class LibraryWindow
             Ui.SectionHeader("In the scene");
         foreach (var actor in cast.Actors)
         {
-            var pick = new CastPick.Actor(actor.Index, actor.Address);
+            var pick = new CastPick.Actor(actor.Index, actor.Address, actor.Id);
             using (Ui.Disabled(actor.Stage == CastStage.Failed || !director.Holds(pick)))
                 if (ImGui.Selectable($"{actor.Label}{(State(actor) is { } state ? $" ({state})" : string.Empty)}##cast{actor.Id}", picks[role] == pick))
                     Take(role, pick);

@@ -20,6 +20,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
     private long next;
     private int steps;
     private Posture? seatStarted;
+    public bool RequestedPose { get; private set; }
 
     private readonly EmoteStart start = new();
     private readonly StandUp stand = new();
@@ -36,6 +37,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         if (!TryEmote(Sit))
             return false;
         seatStarted = Posture.Chair;
+        RequestedPose = true;
         return true;
     }
 
@@ -104,6 +106,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         {
             agent->ExecuteEmote(GroundSit, null, false, false);
             seatStarted = Posture.Ground;
+            RequestedPose = true;
         }
         return true;
     }
@@ -159,6 +162,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
             return true;
         remembered = (byte)(pose == 0 ? info.PoseCount : pose - 1);
         agent->ExecuteEmote(ChangePose, null, false, false);
+        RequestedPose = true;
         if (remembered != pose)
             remembered = before;
         return true;

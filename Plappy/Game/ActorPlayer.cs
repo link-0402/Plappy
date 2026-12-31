@@ -136,7 +136,7 @@ internal sealed unsafe class ActorPlayer(IObjectTable objects, SlappyLink slappy
             return known;
         if (facts.Count > 256)
             facts.Clear();
-        return facts[key] = Havok.Facts(File.ReadAllBytes(file));
+        return facts[key] = Havok.Facts(AnimationFile.Read(file));
     }
 
     /// <summary>The same, as of up to a second ago: every tick is too often to ask the disk whether it changed.</summary>

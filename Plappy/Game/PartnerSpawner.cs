@@ -59,6 +59,8 @@ internal sealed unsafe class PartnerSpawner : IDisposable
         }
         catch (Exception e)
         {
+            guard?.Dispose();
+            guard = null;
             log.Warning(e, "This game version doesn't have the function a spawned partner needs guarded, so none are spawned.");
         }
     }

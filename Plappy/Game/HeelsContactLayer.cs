@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Numerics;
 using System.Reflection;
-using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.Havok.Animation.Rig;
 
 namespace Plappy.Game;
@@ -76,7 +75,7 @@ internal sealed partial class HeelsPoseEditor
             var body = partials[0]!;
             var bones = (IDictionary)body.GetType().GetProperty("Bones")!.GetValue(body)!;
             var poses = (IList)body.GetType().GetProperty("Poses")!.GetValue(body)!;
-            var pose = BodyPose();
+            var pose = owner.DrawnPose(source, 0);
             if (pose == null || poses.Count == 0 || !Equals(poses[0], (nint)pose))
                 throw new Unavailable("The drawn character and Heels are using different skeletons.");
             (poseId, rigId) = ((nint)pose, (nint)pose->Skeleton);
@@ -101,21 +100,6 @@ internal sealed partial class HeelsPoseEditor
             waiting = false;
             update.RemoveEventHandler(service, start);
             // Heels itself clears any already-registered Visit at SkeletonUpdateEnd. It becomes inert immediately.
-        }
-
-        private hkaPose* BodyPose()
-        {
-            if (owner.Player is not { } player || player.Address != source.Actor || player.GameObjectId != source.Id)
-                return null;
-            var actor = (Character*)player.Address;
-            if ((nint)actor->DrawObject != source.Draw)
-                return null;
-            var draw = actor->GetCharacterBase();
-            var skeleton = draw == null ? null : draw->Skeleton;
-            if (skeleton == null || skeleton->PartialSkeletonCount is < 1 or > 64 || skeleton->PartialSkeletons == null)
-                return null;
-            var pose = skeleton->PartialSkeletons[0].GetHavokPose(0);
-            return pose == null || pose->Skeleton == null || pose->Skeleton->Bones.Data == null || pose->Skeleton->Bones.Length is < 1 or > 4096 ? null : pose;
         }
 
         private void Start()
@@ -143,7 +127,7 @@ internal sealed partial class HeelsPoseEditor
             waiting = false;
             try
             {
-                var pose = BodyPose();
+                var pose = owner.DrawnPose(source, 0);
                 if (pose == null || (nint)pose != poseId || (nint)pose->Skeleton != rigId)
                     throw new Unavailable("The body skeleton changed. Place the hand again.");
                 owner.ContactFrameAt = Environment.TickCount64;

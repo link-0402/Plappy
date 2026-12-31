@@ -170,9 +170,9 @@ internal sealed class WireMaker(string folder, Director director, PenumbraLink p
                 if (clip.Made is { Rigged: true })
                     clip.Done = true;
                 else
-                    waiting.Enqueue((clip, File.ReadAllBytes(file)));
+                    waiting.Enqueue((clip, AnimationFile.Read(file)));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 clip.Problem = e.Message;
                 clip.Done = true;

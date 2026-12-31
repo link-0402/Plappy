@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Plappy.Library;
+using Plappy.Sync;
 using static Plappy.Tests.Support;
 
 namespace Plappy.Tests;
@@ -22,6 +24,9 @@ internal static class CacheScenarios
         cache.Motion("Hug/a.pap", Hash);
         Same(null, cache.Motion("Hug/gone.pap", Hash), "a missing file");
         Same(null, cache.Motion("Hug/b.pap", Hash), "a file written later");
+        using (var large = File.Create(Path.Combine(hug, "large.pap")))
+            large.SetLength(PairPacket.MaxFile + 1);
+        Same(null, cache.Motion("Hug/large.pap", Hash), "an oversized file never reaches the motion reader");
         Same(1, reads, "read once");
         cache.SetPlaces(new Dictionary<string, string> { ["Hug"] = "2P/Bench Hug" });
         var found = Found(cache);
@@ -113,10 +118,26 @@ internal static class CacheScenarios
         cache.Save(file);
         Same(1, ScanCache.Load(file, root.ToUpperInvariant()).Mods.Count, "the same folder");
         Same(0, ScanCache.Load(file, root + "2").Mods.Count, "another mod folder");
-        File.WriteAllText(file, File.ReadAllText(file).Replace("\"Version\":1", "\"Version\":0"));
+        var saved = File.ReadAllText(file);
+        Damaged("missing mod record", data => data["Mods"]!["Hug"] = null);
+        Damaged("missing motion record", data => data["Motions"]!["a.pap"] = null);
+        Damaged("missing option", data => data["Mods"]!["Hug"]!["Mod"]!["Default"] = null);
+        Damaged("missing group", data => data["Mods"]!["Hug"]!["Mod"]!["Groups"]!.AsArray().Add((JsonNode?)null));
+        Damaged("missing skeleton list", data => data["Mods"]!["Hug"]!["Skeletons"] = new JsonObject { ["x"] = null });
+        Damaged("missing folder", data => data["Places"]!["Hug"] = null);
+        File.WriteAllText(file, saved.Replace("\"Version\":1", "\"Version\":0"));
         Same(0, ScanCache.Load(file, root).Mods.Count, "another version");
         File.WriteAllText(file, "not json");
         Same(0, ScanCache.Load(file, root).Mods.Count, "a damaged file");
+
+        void Damaged(string reason, Action<JsonNode> damage)
+        {
+            var data = JsonNode.Parse(saved)!;
+            damage(data);
+            File.WriteAllText(file, data.ToJsonString());
+            var rebuilt = ScanCache.Load(file, root);
+            Check(rebuilt.Mods.Count == 0 && rebuilt.Refresh(Skipped) && rebuilt.Animated().ContainsKey("Hug"), $"rebuild with {reason}");
+        }
     });
 
     private static string Found(ScanCache cache) => string.Join(';', cache.Animated().Values.SelectMany(mod => RoleGuess.Find(mod))

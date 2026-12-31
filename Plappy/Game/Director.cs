@@ -90,7 +90,6 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     private long nextCarrier;
     private long nextHeight;
     private readonly Dictionary<string, Task<(string, IReadOnlyDictionary<string, string>)?>> finding = [];
-    private readonly HashSet<string> carriersOn = [];
     // By the places in the stage's people; each leaves the list as it starts.
     private readonly List<DpsLink> dps = [];
     private bool dpsGuessed;
@@ -337,8 +336,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             return new Refusal("Someone you picked has left the scene.", Cause.Flaw);
         if (world && picks.OfType<CastPick.Actor>().Any(pick => cast.Of(pick.Index) == null))
             return new Refusal("Outside GPose, only you and partners Plappy added can take part.", Cause.Flaw);
-        if (picks.OfType<CastPick.Actor>().Any(pick => !MayPlay(pick.Index)))
-            return new Refusal("Of the people around you, only your party and friends can take part.", Cause.Flaw);
+        if (Ineligible(picks) is { } ineligible)
+            return ineligible;
         var you = YourIndex();
         if (picks.Any(pick => pick is CastPick.You) && ActorPlayer.Body(player.At(you)) == null)
             return NoBody(you);
@@ -393,7 +392,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             !picks.OfType<CastPick.Actor>().Any(pick => pick.Index == actor.Index)).Select(actor => (actor.Id, actor.Source))]);
 
     /// <summary>Whether someone picked from the scene is still there.</summary>
-    public bool Holds(CastPick.Actor pick) => pick.Address != 0 && (nint)player.At(pick.Index) == pick.Address;
+    public bool Holds(CastPick.Actor pick) => pick.Index >= 0 && pick.Matches((nint)player.At(pick.Index), cast.Of(pick.Index)?.Id);
+
+    private Refusal? Ineligible(IReadOnlyList<CastPick> picks) => picks.OfType<CastPick.Actor>().Any(pick => !MayPlay(pick.Index))
+        ? new Refusal("Of the people around you, only your party and friends can take part.", Cause.Flaw) : null;
 
     /// <summary>
     /// Whether someone in the scene may be animated: not another player who is neither in your party nor a friend, nor a copy of one that another
@@ -529,9 +531,9 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
                 if (Vector3.Distance(there, LineUp.Spot(placedFrom, yaw, person.Place).At) > LineUp.Reach)
                     return new Refusal($"{peer.Name} is too far away. Stand closer together first.", Cause.Passing);
             }
-            if (ModLibrary.Hash(files.Main) is not { } hash)
+            if (FileStamp.Of(files.Main) is not { Length: > 0 and <= PairPacket.MaxFile } stamp || ModLibrary.Hash(files.Main) is not { } hash)
                 return Lacks("An animation file couldn't be read.");
-            packets.Add(new PacketRole(person.Uid, part.Name, files.Key, hash, new FileInfo(files.Main).Length, string.Empty, person.Place, person.Lead));
+            packets.Add(new PacketRole(person.Uid, part.Name, files.Key, hash, stamp.Length, string.Empty, person.Place, person.Lead));
         }
 
         // Shared, the files only go on once everyone has said yes, which may take long, or never come.
@@ -631,6 +633,9 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     /// <summary>Begins with a cast, with everyone there; why not, or null.</summary>
     private Refusal? Begin(Casting on, int[] indexes)
     {
+        // Party membership may have changed while waiting for a partner to load.
+        if (Ineligible(on.Picks) is { } ineligible)
+            return ineligible;
         if (indexes.Distinct().Count() < indexes.Length)
             return new Refusal("Everyone can take one role only.", Cause.User);
         // The others are placed from the anchor.
@@ -703,7 +708,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     /// </summary>
     private static bool ForAdults(string pap)
     {
-        try { return Race.Of(Havok.PapRace(File.ReadAllBytes(pap))) != null; }
+        try { return Race.Of(Havok.PapRace(AnimationFile.Read(pap))) != null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 
@@ -845,7 +850,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             Finish("Stopped: you opened GPose, and partners stay outside it.", true);
             return;
         }
-        if (Casts && on.People.FirstOrDefault(person => (nint)player.At(person.Index) != person.Address) is { } gone)
+        if (Casts && on.People.FirstOrDefault(person => !StillPresent(person)) is { } gone)
         {
             // Removed by the user, it just ends.
             if (gone.Cast is { Removed: true })
@@ -1198,8 +1203,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     private void PutBack(Stage on)
     {
         foreach (var person in on.People)
-            if (person.Before is { } before && player.At(person.Index) is var character && character != null && (nint)character == person.Address)
-                before.PutBack(character);
+            if (person.Before is { } before && StillPresent(person))
+                before.PutBack(player.At(person.Index));
     }
 
     /// <summary>Keeps up with who is where, and looks for the files that aren't here; false once it ended.</summary>
@@ -1291,7 +1296,6 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     {
         if (session is not { SomeoneMissing: true } || you.State != Readiness.Ready || now < nextCarrier || ActorPlayer.Body(player.At(you.Index)) is not { } race)
             return;
-        var looking = session.Invited.Where(person => person.Answer == JoinStage.Missing).Select(person => person.Uid).ToList();
         var files = new Dictionary<string, string>();
         var paths = new Dictionary<string, (string Path, ushort Timeline)>();
         var free = Carriers.Where(key => key != AnimPaths.BaseKey(you.Key) && book.Timeline(key) != null).ToList();
@@ -1312,12 +1316,10 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         carrierMod = (collection, "carrier");
         nextCarrier = now + CarrierRepeat;
         // One a round, whoever hasn't had a turn first: the game loads a file when its timeline starts.
-        var next = looking.Where(paths.ContainsKey).OrderBy(carriersOn.Contains).FirstOrDefault();
+        var next = session.NextCarrier(paths.ContainsKey);
         if (next == null)
             return;
-        if (!carriersOn.Add(next))
-            carriersOn.Remove(next);
-        if (looking.Count > 1)
+        if (session.Invited.Count(person => person.Answer == JoinStage.Missing) > 1)
             nextCarrier = now + 1000;
         if (player.Problem(you.Index, stage.People.First(person => person.Uid == next).Files!.Main) == null)
             player.PlayOver(you.Index, paths[next].Timeline);
@@ -1329,7 +1331,6 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (carrierMod is { } mod)
             penumbra.Take(mod.Collection, mod.Tag);
         carrierMod = null;
-        carriersOn.Clear();
         nextCarrier = 0;
     }
 
@@ -1480,6 +1481,8 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         carry.End(slappy.Loaded ? slappy.DpsSpeed() : 1, follows, Now);
         NoLoop();
         var ending = stage;
+        // A declined invitation must leave an already matching loop alone. Sitting or changing pose can precede playback.
+        var endLoop = realEmotesInRun && (startedOn || own is { RequestedPose: true });
         // One still on the way was wanted for this only. Those who stand already stay in GPose; outside it, see EndVisits.
         foreach (var partner in casting?.Added ?? [])
             if (OnTheWay(partner))
@@ -1508,7 +1511,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
         if (ending != null)
         {
             PutBack(ending);
-            ending.End(owe, realEmotesInRun && !client.IsGPosing && !PositionSceneChanging ? own : null);
+            ending.End(owe, endLoop && !client.IsGPosing && !PositionSceneChanging ? own : null);
         }
         if (!owe)
             redraws.Pay();

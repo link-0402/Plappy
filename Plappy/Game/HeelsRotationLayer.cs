@@ -9,6 +9,28 @@ namespace Plappy.Game;
 
 internal sealed partial class HeelsPoseEditor
 {
+    // Both layers must match the first populated pose used by Heels for this draw.
+    private unsafe hkaPose* DrawnPose(Scope source, int partial)
+    {
+        if (Player is not { } player || player.Address != source.Actor || player.GameObjectId != source.Id)
+            return null;
+        var actor = (Character*)player.Address;
+        if ((nint)actor->DrawObject != source.Draw)
+            return null;
+        var draw = actor->GetCharacterBase();
+        var skeleton = draw == null ? null : draw->Skeleton;
+        if (skeleton == null || skeleton->PartialSkeletonCount is < 1 or > 64 || skeleton->PartialSkeletons == null ||
+            (uint)partial >= skeleton->PartialSkeletonCount)
+            return null;
+        for (var slot = 0; slot < 4; slot++)
+        {
+            var pose = skeleton->PartialSkeletons[partial].GetHavokPose(slot);
+            if (pose != null)
+                return pose->Skeleton == null || pose->Skeleton->Bones.Data == null || pose->Skeleton->Bones.Length is < 1 or > 4096 ? null : pose;
+        }
+        return null;
+    }
+
     /// <summary>Apply a transient delta when Heels visits the corresponding character bone, after its authored
     /// transforms. Never append to the actor's pose or ask Heels to save or publish these adjustments.</summary>
     private sealed unsafe class RotationLayer
@@ -57,7 +79,7 @@ internal sealed partial class HeelsPoseEditor
             {
                 if (parts[i] is not { } part)
                     continue;
-                var pose = Pose(i);
+                var pose = owner.DrawnPose(source, i);
                 if (pose == null || !LivePoseCatalog.SamePose(source.Skeleton, i, (nint)pose))
                     continue;
                 var bones = (IDictionary)part.GetType().GetProperty("Bones")!.GetValue(part)!;
@@ -75,27 +97,6 @@ internal sealed partial class HeelsPoseEditor
 
         public void Subscribe() => update.AddEventHandler(service, start);
         public void Unsubscribe() => update.RemoveEventHandler(service, start);
-
-        private hkaPose* Pose(int partial)
-        {
-            if (owner.Player is not { } player || player.Address != source.Actor || player.GameObjectId != source.Id)
-                return null;
-            var actor = (Character*)player.Address;
-            if ((nint)actor->DrawObject != source.Draw)
-                return null;
-            var draw = actor->GetCharacterBase();
-            var skeleton = draw == null ? null : draw->Skeleton;
-            if (skeleton == null || skeleton->PartialSkeletonCount is < 1 or > 64 || skeleton->PartialSkeletons == null ||
-                (uint)partial >= skeleton->PartialSkeletonCount)
-                return null;
-            for (var slot = 0; slot < 4; slot++)
-            {
-                var pose = skeleton->PartialSkeletons[partial].GetHavokPose(slot);
-                if (pose != null)
-                    return pose->Skeleton == null || pose->Skeleton->Bones.Data == null || pose->Skeleton->Bones.Length is < 1 or > 4096 ? null : pose;
-            }
-            return null;
-        }
 
         private void Start()
         {
@@ -120,7 +121,7 @@ internal sealed partial class HeelsPoseEditor
                 return;
             try
             {
-                var pose = Pose(joint.Partial);
+                var pose = owner.DrawnPose(source, joint.Partial);
                 if (pose == null || (nint)pose != joint.Pose || (nint)pose->Skeleton != joint.Rig || joint.Index >= pose->Skeleton->Bones.Length)
                 {
                     owner.StopLayer();
