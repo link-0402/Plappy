@@ -15,7 +15,7 @@ internal static class Changelog
     [
         new("1.1.3",
         [
-            Highlight("LivePose adds APE controls for posing limbs while an animation plays."),
+            Highlight("Search LivePose for any character bone to move, rotate or scale it while an animation plays. APE can also bend an arm or leg as you move a hand or foot."),
             Highlight("Use Place hand on body in LivePose to hold a hand against a moving spot on your character, a Plappy partner, or your target. Each hand can hold a separate spot."),
             Entry("Plappy leaves the previous seat when starting an emote that requires standing."),
             Entry("Simple Heels movement is kept when local looping playback takes over after a redraw."),

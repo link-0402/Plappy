@@ -18,8 +18,12 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
     private sealed class Unavailable(string message) : Exception(message);
 
     private sealed record Scope(Binding Api, nint Actor, ulong Id, nint Draw, object Skeleton, object Capability, object Pose,
-        (ushort, ushort) Timelines, bool Global);
-    private sealed record Gesture(Scope Scope, LivePoseStacks Stacks);
+        (ushort, ushort) Timelines, ushort FaceTimeline, bool Global);
+    private sealed record Gesture(Scope Scope, LivePoseBone? Target, LivePosePoint Origin)
+    {
+        public readonly LivePoseStacks Stacks = new();
+        public IList Resolve(string name) => Scope.Api.Stacks(Scope.Pose, name, Target?.Partial ?? 0);
+    }
 
     private readonly ICallGateSubscriber<(int, int)> version = pi.GetIpcSubscriber<(int, int)>("LivePose.ApiVersion");
     private readonly IDalamudPluginInterface plugin = pi;
@@ -27,6 +31,8 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
     private readonly IPluginLog pluginLog = log;
     private Binding? binding;
     private Gesture? moving, undo;
+    private object? listedSkeleton;
+    public IReadOnlyList<LivePoseBone> Bones { get; private set; } = [];
     private long nextLook;
     private string? unavailable;
     private bool warned;
@@ -51,6 +57,11 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
                 unavailable = Try(() =>
                 {
                     var scope = Current();
+                    if (!ReferenceEquals(listedSkeleton, scope.Skeleton))
+                    {
+                        Bones = LivePoseCatalog.List(scope.Skeleton);
+                        listedSkeleton = scope.Skeleton;
+                    }
                     if (undo?.Scope != scope)
                         undo = null;
                 });
@@ -63,7 +74,7 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
 
     public bool CanUndo => moving == null && undo != null;
 
-    public string? Begin() => Try(() =>
+    public string? Begin(LivePoseBone? bone = null, LivePosePoint origin = default) => Try(() =>
     {
         if (moving != null)
             throw new Unavailable("Release the current handle first.");
@@ -72,7 +83,25 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
         var scope = Current();
         if (undo?.Scope != scope)
             undo = null;
-        moving = new Gesture(scope, new LivePoseStacks());
+        if (bone is { } target && (!ReferenceEquals(scope.Skeleton, listedSkeleton) || !Bones.Contains(target) ||
+            !LivePoseCatalog.SamePose(scope.Skeleton, target.Partial, origin.Identity.Pose)))
+            throw new Unavailable("Your skeleton changed. Select the bone again.");
+        moving = new Gesture(scope, bone, origin);
+    });
+
+    public string? Apply(Vector3 displacement, Vector3 degrees, Vector3 scaleDelta) => Try(() =>
+    {
+        if (moving is not { Target: { } bone } gesture)
+            throw new Unavailable("Select a bone first.");
+        if (CombatProblem is { } combat)
+            throw new Unavailable(combat);
+        Match(gesture);
+        var delta = LivePoseDelta.Create(displacement, degrees, scaleDelta, gesture.Origin.Scale)
+            ?? throw new Unavailable("Use finite values and keep the adjusted scale above zero.");
+        Dictionary<string, object> values = [];
+        if (delta != new LivePoseDelta(default, Quaternion.Identity, default))
+            values.Add(bone.Name, gesture.Scope.Api.Stack(delta.Rotation, delta.Position, delta.Scale));
+        Replace(gesture, values);
     });
 
     public string? Apply(IReadOnlyDictionary<string, Quaternion> rotations) => Try(() =>
@@ -101,8 +130,8 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
         return Try(() =>
         {
             Match(done);
-            if (!done.Stacks.Matches(name => done.Scope.Api.Stacks(done.Scope.Pose, name)))
-                throw Lost("This limb was edited in LivePose. Pick up the handle again.");
+            if (!done.Stacks.Matches(done.Resolve))
+                throw Lost("This bone was edited in LivePose. Pick up the handle again.");
             undo = done;
             done.Scope.Api.Announce(done.Scope);
         });
@@ -121,14 +150,15 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
 
     private void Match(Gesture gesture)
     {
-        if (gesture.Scope != Current())
+        if (gesture.Scope != Current() || gesture.Target is { } bone &&
+            !LivePoseCatalog.SamePose(gesture.Scope.Skeleton, bone.Partial, gesture.Origin.Identity.Pose))
             throw Lost("The character or animation changed. Pick up the handle again.");
     }
 
     private void Replace(Gesture gesture, Dictionary<string, object> values)
     {
-        if (!gesture.Stacks.Replace(values, name => gesture.Scope.Api.Stacks(gesture.Scope.Pose, name)))
-            throw Lost("This limb was edited in LivePose. Pick up the handle again.");
+        if (!gesture.Stacks.Replace(values, gesture.Resolve))
+            throw Lost("This bone was edited in LivePose. Pick up the handle again.");
     }
 
     private Unavailable Lost(string message)
@@ -183,9 +213,11 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
             throw new Unavailable("Heels LivePose is waiting for your character.");
         var global = (bool)binding.Cursed.GetValue(cap)!;
         var timelines = (character->Timeline.TimelineSequencer.GetSlotTimeline(0u), character->Timeline.TimelineSequencer.GetSlotTimeline(1u));
-        if (editingTimeline && !global && (timelines == default || timelines != ((ushort, ushort))binding.Timelines.GetValue(cap)!))
+        var face = editingTimeline && !global ? character->Timeline.TimelineSequencer.GetSlotTimeline(2u) : (ushort)0;
+        if (editingTimeline && !global && (timelines == default || timelines != ((ushort, ushort))binding.Timelines.GetValue(cap)! ||
+            face != (ushort)binding.FaceTimeline.GetValue(cap)!))
             throw new Unavailable("Waiting for LivePose to read this animation.");
-        return new Scope(binding, player.Address, player.GameObjectId, draw, skeleton, cap, binding.Pose.GetValue(cap)!, global ? default : timelines, global);
+        return new Scope(binding, player.Address, player.GameObjectId, draw, skeleton, cap, binding.Pose.GetValue(cap)!, global ? default : timelines, face, global);
     }
 
     private string? Try(Action action)
@@ -208,9 +240,9 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
         private readonly ConstructorInfo entityId, boneId, makeStack;
         private readonly PropertyInfo stacks;
         private readonly Type list, transform;
-        private readonly FieldInfo rotation;
+        private readonly FieldInfo position, rotation, scale;
         private readonly object characterSlot, propagation, disabled;
-        public readonly PropertyInfo Ready, Skeleton, Pose, Timelines, Cursed;
+        public readonly PropertyInfo Ready, Skeleton, Pose, Timelines, FaceTimeline, Cursed;
 
         public Binding(Assembly assembly)
         {
@@ -226,6 +258,7 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
             Skeleton = cap.GetProperty("CharacterSkeleton")!;
             Cursed = cap.GetProperty("CursedMode")!;
             Timelines = cap.GetProperty("ActiveBodyTimelines")!;
+            FaceTimeline = cap.GetProperty("ActiveFaceTimeline")!;
             Pose = cap.GetProperty("PoseInfo")!;
             update = cap.GetMethod("UpdatePoseCache", [typeof(bool)])!;
             var heelsService = TypeOf("IPC.HeelsService");
@@ -244,7 +277,9 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
             var ik = TypeOf("Game.Posing.BoneIKInfo");
             disabled = ik.GetField("Disabled")!.GetValue(null)!;
             transform = TypeOf("Core.Transform");
+            position = transform.GetField("Position")!;
             rotation = transform.GetField("Rotation")!;
+            scale = transform.GetField("Scale")!;
             makeStack = entry.GetConstructor([components, ik, transform])!;
             if (rotation.FieldType != typeof(Quaternion) || makeStack == null || update == null || publish == null
                 || ik.GetField("Enabled")!.GetValue(disabled) is not false)
@@ -291,9 +326,9 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
             return capability.Invoke(service, args) is true ? args[1] : null;
         }
 
-        public IList Stacks(object pose, string bone)
+        public IList Stacks(object pose, string bone, int partial)
         {
-            var id = boneId.Invoke([bone, 0, characterSlot]);
+            var id = boneId.Invoke([bone, partial, characterSlot]);
             var info = getBone.Invoke(pose, [id]);
             var found = stacks.GetValue(info);
             if (found?.GetType() != list)
@@ -301,11 +336,13 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
             return (IList)found;
         }
 
-        public object Stack(Quaternion turn)
+        public object Stack(Quaternion turn, Vector3 offset = default, Vector3 resize = default)
         {
             // LivePose positions and scales are additive deltas, with zero for both.
             var value = Activator.CreateInstance(transform)!;
+            position.SetValue(value, offset);
             rotation.SetValue(value, turn);
+            scale.SetValue(value, resize);
             return makeStack.Invoke([propagation, disabled, value]);
         }
 

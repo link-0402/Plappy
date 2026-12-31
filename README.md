@@ -32,8 +32,9 @@ A Dalamud plugin for partner animations. It finds the ones in your Penumbra mods
 - **Position** lets you move and turn with the pad, lever, dial or in-world handles. You can save your own position with the animation.
 - **Lock movement** is in **Now Playing → Move**. Turn it on to prevent accidental movement from stopping playback outside GPose. Plappy's placement controls still work, and the switch remembers your choice.
 - Ending playback outside GPose also ends the vanilla emote or pose loop for your role and returns your character to idle.
-- **LivePose** lets you adjust your own hands and feet outside GPose. Open **Move → LivePose** or type `/plappy pose`, select a limb, and drag its arrows while the animation plays. APE bends the arm or leg. Under **Fine adjustment**, enter a movement in centimetres or change the elbow or knee bend. **Undo pose edit** takes back your last drag or adjustment. Requires LivePose enabled in Simple Heels.
-- **Hand contact** follows a spot on a moving body. In LivePose, select a hand, choose **Your body**, a Plappy partner, or your targeted character, then choose **Place hand on body** and click skin or clothing. APE fits the palm and fingers to the surface. The hold continues with the window closed. **Release hand** returns that hand to its animated pose.
+- **LivePose** lets you adjust your character's bones outside GPose while the animation plays. Enable LivePose in Simple Heels, then open **Move → LivePose** or type `/plappy pose`. Under **Bones**, search by body part, display name or game bone name. Drag the arrows to move the bone, or enter movement in centimetres, local rotation in degrees and changes to scale for each axis. **Apply offsets** adds those changes to the current pose. **Undo pose edit** takes back your last drag or adjustment.
+- **Reach (IK)** lets you drag a hand or foot while APE bends the arm or leg. Under **Fine adjustment**, enter a movement in centimetres or change the elbow or knee bend.
+- **Hand contact** follows a spot on a moving body. In **Reach (IK)**, select a hand, choose **Your body**, a Plappy partner, or your targeted character, then choose **Place hand on body** and click skin or clothing. APE fits the palm and fingers to the surface. The hold continues with the window closed. **Release hand** returns that hand to its animated pose.
 - During a shared Plappy animation, contacts on yourself or another participant are shared automatically when everyone has a compatible Plappy. Each client uses Heels LivePose and APE to follow the selected spot on its own copy of the character. The clicked skin or clothing must match there. Contacts on cast actors and characters outside the shared animation stay local.
 - **Move outside Plappy** is optional. In `/plappy settings` under **Playing**, enable **Show Move for loops outside Plappy**. When you start a looping emote, sit or lie down, a small overlay lets you move and turn yourself with Simple Heels. Drag its background to reposition it. Close it to hide it for the current loop.
 
@@ -60,7 +61,7 @@ People around you see the animation too, through the same sync plugins. If the g
 | `/plappy` | Opens or closes Plappy's window: the library, or while an animation plays whichever of library and control panel you had last |
 | `/plappy stop` | Ends what plays |
 | `/plappy move` | Opens the position controls for you and your partners |
-| `/plappy pose` | Opens the LivePose limb editor for your character |
+| `/plappy pose` | Opens the LivePose bone editor for your character |
 | `/plappy settings` | Opens the settings |
 
 ## Building

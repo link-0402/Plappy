@@ -14,7 +14,7 @@ namespace Plappy.Game;
 /// <summary>Addresses are compared only. All native objects are looked up again on the current frame.</summary>
 internal readonly record struct LivePoseIdentity(ushort Index, ulong ObjectId, nint Actor, nint Draw, nint Render, nint Pose, nint Rig, uint Resource, int Count);
 
-internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3 Position, Matrix4x4 World);
+internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3 Position, Matrix4x4 World, Vector3 Scale);
 
 /// <summary>Model is borrowed until the next ReadPose. Copy it before handing it to a worker.</summary>
 internal readonly record struct LiveHandPose(LivePoseIdentity Identity, PoseRig Rig, MotionTransform[] Model, Matrix4x4 World);
@@ -41,9 +41,9 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         return player.ObjectIndex == actor.Index && player.Address == actor.Address && player.GameObjectId == actor.Id ? player : null;
     }
 
-    public LivePosePoint? Read(string bone)
+    public LivePosePoint? Read(string bone, int partial = 0)
     {
-        var pose = Find(out var identity, out var world);
+        var pose = Find(out var identity, out var world, partial);
         if (pose == null)
             return null;
         if (cached != identity || selected != bone)
@@ -63,7 +63,8 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
             return null;
         var translation = model[index].Translation;
         var at = Vector3.Transform(new Vector3(translation.X, translation.Y, translation.Z), world);
-        return float.IsFinite(at.LengthSquared()) ? new LivePosePoint(identity, at, world) : null;
+        var scale = model[index].Scale;
+        return float.IsFinite(at.LengthSquared()) ? new LivePosePoint(identity, at, world, new(scale.X, scale.Y, scale.Z)) : null;
     }
 
     public LivePoseLimb? Capture(string bone, LivePoseIdentity expected)
@@ -114,7 +115,7 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         return new PoseRig(label, [.. bones]);
     }
 
-    private hkaPose* Find(out LivePoseIdentity identity, out Matrix4x4 world)
+    private hkaPose* Find(out LivePoseIdentity identity, out Matrix4x4 world, int partial = 0)
     {
         identity = default;
         world = default;
@@ -128,8 +129,13 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         var render = drawn->Skeleton;
         if (render == null || render->PartialSkeletonCount is < 1 or > 64 || render->PartialSkeletons == null)
             return null;
-        var body = &render->PartialSkeletons[0];
-        var pose = body->GetHavokPose(0);
+        if ((uint)partial >= render->PartialSkeletonCount)
+            return null;
+        var section = &render->PartialSkeletons[partial];
+        // LivePose's Poses[0] is the first populated slot in this partial.
+        hkaPose* pose = null;
+        for (var slot = 0; slot < 4 && pose == null; slot++)
+            pose = section->GetHavokPose(slot);
         var rig = pose == null ? null : pose->Skeleton;
         if (rig == null || rig->Bones.Data == null || rig->Bones.Length is < 1 or > 4096 ||
             rig->ParentIndices.Data == null || rig->ParentIndices.Length != rig->Bones.Length ||
@@ -139,7 +145,7 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         if (!LivePoseLimb.Valid(root) || Math.Min(Math.Abs(root.Scale.X), Math.Min(Math.Abs(root.Scale.Y), Math.Abs(root.Scale.Z))) < 1e-6f)
             return null;
         world = Matrix4x4.CreateScale(root.Scale) * Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(root.Rotation)) * Matrix4x4.CreateTranslation(root.Position);
-        var handle = body->SkeletonResourceHandle;
+        var handle = section->SkeletonResourceHandle;
         identity = new LivePoseIdentity(character->GameObject.ObjectIndex, player.GameObjectId, (nint)character, (nint)drawn, (nint)render, (nint)pose,
             (nint)rig, handle == null ? 0 : handle->Id, rig->Bones.Length);
         return pose;
