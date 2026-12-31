@@ -13,7 +13,7 @@ namespace Plappy.Game;
 /// </summary>
 internal sealed unsafe class OwnEmote(EmoteBook book)
 {
-    private const ushort Sit = 50, GroundSit = 52, ChangePose = 90;
+    private const ushort Sit = 50, GroundSit = 52, Bed = 88, ChangePose = 90;
     private const byte OnGround = 1, OnChair = 2, InBed = 3;
     private const int MaxSteps = 12;
 
@@ -21,16 +21,42 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
     private int steps;
 
     private readonly EmoteStart start = new();
-    public ChairSit Chair { get; } = new();
+    private readonly StandUp stand = new();
+    private readonly ChairSit chair = new();
+
+    public bool SeatPending(long now) => chair.Pending || stand.LeavingSeat(now);
+
+    public bool Snapped(Posture current, bool walking, long now) => chair.Snapped(current, walking) ||
+        stand.LeavingSeat(now) && current == Posture.Stand && !walking;
 
     /// <summary>Ask for a chair the way /sit does, including its fallback to the ground.</summary>
-    public static bool TrySit()
+    private static bool TrySit() => TryEmote(Sit);
+
+    private static bool TryEmote(ushort id)
     {
         var agent = AgentEmote.Instance();
-        if (agent == null || !agent->CanUseEmote(Sit))
+        if (agent == null || !agent->CanUseEmote(id))
             return false;
-        agent->ExecuteEmote(Sit, null, false, false);
+        agent->ExecuteEmote(id, null, false, false);
         return true;
+    }
+
+    public StandStep Prepare(Character* you, string key, long now)
+    {
+        var current = Current(you);
+        if (AnimPaths.PoseOf(key).Posture == Posture.Chair)
+            return chair.Settled(current, now, TrySit) ? StandStep.Ready : StandStep.Wait;
+        if (!book.NeedsStanding(key))
+            return StandStep.Ready;
+        if (!UIState.Instance()->IsEmoteUnlocked(book.EmoteOf(key)))
+            return StandStep.UseGround;
+        return stand.Next(current, now, static seat => TryEmote(seat switch
+        {
+            Posture.Ground => GroundSit,
+            Posture.Chair => Sit,
+            Posture.Doze => Bed,
+            _ => throw new ArgumentOutOfRangeException(nameof(seat))
+        }));
     }
 
     /// <summary>Whether to give the native emote time before forcing the timeline.</summary>
@@ -42,9 +68,9 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         var emote = book.EmoteOf(timeline.Key);
         if (emote == 0)
             return false;
-        // The new body can be visible before the game accepts emotes. Count the retry from this frame.
+        // A body can be visible before it accepts emotes. Give a looping request its full retry window.
         if (agent == null || !agent->CanUseEmote(emote))
-            return redrawn && timeline.Loops;
+            return timeline.Loops;
         agent->ExecuteEmote(emote, null, false, false);
         return true;
     }
@@ -65,9 +91,10 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         // The mode changes at once, and the pose can be changed while the character still sits down.
         if (Current(you) == posture)
             return Change(agent, you, key, number);
-        if (posture != Posture.Ground || !agent->CanUseEmote(GroundSit))
+        if (posture != Posture.Ground)
             return false;
-        agent->ExecuteEmote(GroundSit, null, false, false);
+        if (agent->CanUseEmote(GroundSit))
+            agent->ExecuteEmote(GroundSit, null, false, false);
         return true;
     }
 
@@ -94,7 +121,7 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
         var info = PoseTypeInfoList.Instance()->PoseTypeInfo[kind];
         var pose = number == 0 ? 0 : info.EmotesSpan.IndexOf(book.PoseEmote(key)) + 1;
         // Another set of poses, such as those with the weapon drawn.
-        if (number != 0 && pose == 0 || !agent->CanUseEmote(ChangePose))
+        if (number != 0 && pose == 0)
             return false;
         ref var remembered = ref PlayerState.Instance()->SelectedPoses[kind];
         if (you->EmoteController.CPoseState == pose)
@@ -104,6 +131,8 @@ internal sealed unsafe class OwnEmote(EmoteBook book)
             return true;
         }
         var before = remembered;
+        if (!agent->CanUseEmote(ChangePose))
+            return true;
         remembered = (byte)(pose == 0 ? info.PoseCount : pose - 1);
         agent->ExecuteEmote(ChangePose, null, false, false);
         if (remembered != pose)

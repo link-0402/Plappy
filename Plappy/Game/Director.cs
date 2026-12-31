@@ -849,7 +849,7 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
             Finish(busy, true, "Your partner is busy.");
             return;
         }
-        if (YouPlay && own!.Chair.Pending && own.Chair.Snapped(OwnEmote.Current(player.At(0)), keys.Pressed))
+        if (YouPlay && own!.SeatPending(now) && own.Snapped(OwnEmote.Current(player.At(0)), keys.Pressed, now))
             began = player.At(0)->GameObject.Position;
         if (YouPlay && (Moved || player.Holds(0) && keys.Pressed))
         {
@@ -1065,9 +1065,14 @@ internal sealed unsafe partial class Director(Configuration config, LibraryStore
     /// <summary>A numbered pose takes a moment to reach, so it is done before the start; whether you are in it, or never will be.</summary>
     private bool Posed(Participant you, long now)
     {
-        if (ownFailed || you.Detour != null || AnimPaths.PoseOf(OwnKey(you)).Posture == Posture.Emote || Wanted(you))
+        if (ownFailed || you.Detour != null)
             return true;
-        ownFailed = !own!.Step(player.At(0), OwnKey(you), now);
+        var key = OwnKey(you);
+        var posture = AnimPaths.PoseOf(key).Posture;
+        var character = player.At(0);
+        if (posture == Posture.Emote || (startedOn ? Wanted(you) : OwnEmote.Current(character) == posture && book.Plays(player.Playing(0), key)))
+            return true;
+        ownFailed = !own!.Step(character, key, now);
         return ownFailed;
     }
 

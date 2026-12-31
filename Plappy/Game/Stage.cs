@@ -261,13 +261,14 @@ internal sealed unsafe class Stage(EmoteBook book, PenumbraLink penumbra, OwedRe
                     (person.State, person.Problem) = (Readiness.Failed, unsafeNow);
                     continue;
                 }
-                // Each client asks only for its own seat. Wait for Sit to pick the posture before choosing the ground copy.
+                // Choose files after the native sit or stand has settled. Only the player can change their own posture.
                 if (ground != null && person.Cast == null && (!person.You || emote != null))
                 {
                     var character = player.At(person.Index);
-                    if (person.You && person.Chair && !emote!.Chair.Settled(OwnEmote.Current(character), now, OwnEmote.TrySit))
+                    var step = person.You ? emote!.Prepare(character, person.Key, now) : StandStep.Ready;
+                    if (step == StandStep.Wait)
                         continue;
-                    if (ground.Needed(character, person.Key, person.You))
+                    if (step == StandStep.UseGround || ground.Needed(character, person.Key, person.You))
                         person.Ground = ground.Copy(person.Files.Main);
                 }
                 if (Put(person) is not { } changed)

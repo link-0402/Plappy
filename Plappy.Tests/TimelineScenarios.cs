@@ -1,3 +1,4 @@
+using Plappy.Library;
 using Plappy.Sync;
 using static Plappy.Tests.Support;
 
@@ -141,6 +142,29 @@ internal static class TimelineScenarios
 
     public static void RealEmote()
     {
+        const long settle = ChairSit.StepTime;
+        var fromCandy = new StandUp();
+        var toggles = new List<Posture>();
+        bool Rise(Posture seat) { toggles.Add(seat); return true; }
+        Same(StandStep.Wait, fromCandy.Next(Posture.Ground, 0, Rise), "leave Candy's ground pose before starting Hum");
+        Same(StandStep.Wait, fromCandy.Next(Posture.Stand, settle - 1, Rise), "the mode can change before the game accepts the dance");
+        Same(StandStep.Ready, fromCandy.Next(Posture.Stand, settle, Rise), "choose the standing timeline after the toggle settles");
+        Same(StandStep.Ready, new StandUp().Next(Posture.Emote, 0, Rise), "a restart as the other dancing role needs no seat toggle");
+        Same(1, toggles.Count, "only toggle the original seat");
+        Same(Posture.Ground, toggles[0], "use the ground-sit toggle");
+
+        var missed = new StandUp();
+        Same(StandStep.Wait, missed.Next(Posture.Chair, 0, _ => false), "wait out a refused toggle");
+        Same(StandStep.Wait, missed.Next(Posture.Chair, settle, Rise), "retry after the cooldown");
+        Check(missed.LeavingSeat(settle + 1) && !fromCandy.LeavingSeat(1), "only a furniture exit can move the player's starting spot");
+        Check(!missed.LeavingSeat(3 * settle), "a seat exit cannot mask later movement");
+        Same(StandStep.UseGround, missed.Next(Posture.Chair, 2 * settle, Rise), "if still seated use the ground copy");
+        Same(2, toggles.Count, "never repeat an accepted toggle");
+        var refused = new StandUp();
+        foreach (var now in new[] { 0L, settle })
+            Same(StandStep.Wait, refused.Next(Posture.Doze, now, _ => false), "give a refused request a bounded wait");
+        Same(StandStep.UseGround, refused.Next(Posture.Doze, 2 * settle, Rise), "a refused toggle cannot stall the start");
+
         const long wait = OnceRound.OwnTime;
         var dance = new EmoteStart();
         Check(dance.Due(true, false, 0), "ask for the dance at the start");
