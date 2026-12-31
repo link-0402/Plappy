@@ -13,6 +13,14 @@ internal static class Changelog
 {
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
+        new("1.1.3",
+        [
+            Highlight("LivePose adds APE controls for posing limbs while an animation plays."),
+            Highlight("Use Place hand on body in LivePose to hold a hand against a moving spot on your character, a Plappy partner, or your target. Each hand can hold a separate spot."),
+            Entry("Plappy leaves the previous seat when starting an emote that requires standing."),
+            Entry("Simple Heels movement is kept when local looping playback takes over after a redraw."),
+            Entry("Both partner pickers clear MCDF paths whose files are missing."),
+        ]),
         new("1.1.2",
         [
             Highlight("Move your partners during a shared animation: under Move, pick yourself, a partner by name, or All. Whoever started it and each partner you move need this version. To keep partners from moving you, turn off Line up with Simple Heels in the settings."),
