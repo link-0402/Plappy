@@ -127,7 +127,9 @@ internal sealed class PlayingControl
         if (did.Who is { } who)
             position.Who = who;
         if (did.Handles)
-            position.Toggle();
+            position.ToggleMode(false);
+        if (did.LivePose)
+            position.ToggleMode(true);
         position.Do(did.Place);
         SetSensitivity(did);
         if (did.Dps is var (giver, receiver, spot))
@@ -183,7 +185,8 @@ internal sealed class PlayingControl
         State.Sensitivity = config.MoveSensitivity;
         State.MoveProblem = director.MoveProblem;
         State.Places = position.Places;
-        State.Handles = position.IsOpen;
+        State.Handles = position.IsOpen && !position.Posing;
+        State.LivePose = position.Posing;
         // For the speed, also with Slappy's section closed. Not with every window closed: Slappy has to work it out each time it is asked.
         if (Seen)
             slappy.Look();

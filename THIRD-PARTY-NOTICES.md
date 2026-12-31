@@ -20,9 +20,10 @@ It links against:
 | [Penumbra.Api](https://github.com/Ottermandias/Penumbra.Api) | MIT |
 | [K4os.Compression.LZ4 and K4os.Compression.LZ4.Legacy](https://github.com/MiloszKrajewski/K4os.Compression.LZ4) 1.3.8, by Milosz Krajewski, unmodified | MIT |
 | [LinkUi](https://github.com/link-0402/LinkUi) | GPL-3.0 |
+| [APE](https://github.com/link-0402/AnatomyPhysicsPosingEngine), the limb solver used by Instant Pose | GPL-3.0 |
 | Dalamud, FFXIVClientStructs and Lumina | provided by Dalamud at run time |
 
-Plappy talks to Penumbra, Glamourer, Simple Heels and Slappy & Grabby through their public interfaces and contains none of their code.
+Plappy uses Penumbra, Glamourer, Simple Heels and Slappy & Grabby through their plugin interfaces. The LivePose editor also accesses the local posing capability in the loaded Simple Heels module.
 
 ## MCDF
 

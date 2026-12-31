@@ -40,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LibraryWindow library;
     private readonly SettingsWindow settings;
     private readonly PositionWindow position;
+    private readonly HeelsPoseEditor poseEditor;
     private readonly PlayingControl playing;
     private readonly BridgeTools? bridge;
 
@@ -79,7 +80,8 @@ public sealed class Plugin : IDalamudPlugin
         Hearts.Load(textures);
         settings = new SettingsWindow(config, Save, mods.Changed, () => mods.Folders, glamourer, slappy, heels,
             new PresetEditor(presets, cast, penumbra, glamourer, sizes, () => objects.LocalPlayer?.Name.TextValue));
-        position = new PositionWindow(director);
+        poseEditor = new HeelsPoseEditor(pi, objects, log);
+        position = new PositionWindow(director, new LivePosePanel(poseEditor, new LivePoseSkeleton(objects), () => client.IsGPosing));
         var changelog = new ChangelogWindow();
         var control = new QueueControl(queue, playlists, store, director);
         var panel = new SlappyPanel(director, slappy);
@@ -123,10 +125,11 @@ public sealed class Plugin : IDalamudPlugin
             {
                 case "stop": director.Stop(); break;
                 case "settings": settings.Toggle(); break;
-                case "move": position.Toggle(); break;
+                case "move": position.ToggleMode(false); break;
+                case "pose": position.ToggleMode(true); break;
                 default: playing.Toggle(); break;
             }
-        }) { HelpMessage = "Open the partner animation library. \"/plappy stop\" ends what plays, \"/plappy move\" moves your character." });
+        }) { HelpMessage = "Open the partner animation library. /plappy stop ends playback, /plappy move opens placement, and /plappy pose opens LivePose." });
         mods.Start();
         if (!pi.IsDev)
             return;
@@ -175,6 +178,8 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi -= playing.Toggle;
         pi.UiBuilder.OpenConfigUi -= settings.Toggle;
         host.Draw -= windows.Draw;
+        if (poseEditor.End() is { } problem)
+            log.Warning("Finishing the active LivePose edit: {Problem}", problem);
         windows.RemoveAllWindows();
         Hearts.Dispose();
         job.Dispose();

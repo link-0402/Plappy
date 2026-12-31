@@ -12,6 +12,7 @@
 
   <!-- The plugin's pure files, compiled in directly: they use no Dalamud or FFXIVClientStructs type. -->
   <ItemGroup>
+    <ProjectReference Include="..\Ape\Ape\Ape.csproj" />
     <Compile Include="..\Plappy\Library\*.cs" LinkBase="Plugin\Library" />
     <Compile Include="..\Plappy\Sync\*.cs" LinkBase="Plugin\Sync" />
     <Compile Include="..\Plappy\Windows\Changelog.cs" LinkBase="Plugin\Windows" />

@@ -30,6 +30,7 @@ A Dalamud plugin for partner animations. It finds the ones in your Penumbra mods
 - **Partners outside GPose:** pick **On my screen** in the roles, or the add-partner button above the tiles, to play with partners only you see. You play your role for real, they come from the same sources as in GPose, and you can bring them over, move and remove them. A partner that came with an animation leaves when it ends; one you added with the button stays until you remove them, change zones or open GPose. Slappy & Grabby's DPS works with them too.
 - **DPS:** an animation can start Slappy & Grabby's DPS and end it when it ends. Plappy picks who gives and who receives, or you set it under **Edit roles**.
 - **Position** lets you move and turn with the pad, lever, dial or in-world handles. You can save your own position with the animation.
+- **LivePose** lets you adjust your own hands and feet outside GPose. Open **Move → LivePose** or type `/plappy pose`, select a limb, and drag its arrows while the animation plays. APE bends the arm or leg. Under **Fine adjustment**, enter a movement in centimetres or change the elbow or knee bend. **Undo pose edit** takes back your last drag or adjustment. Requires LivePose enabled in Simple Heels.
 - **Move outside Plappy** is optional. In `/plappy settings` under **Playing**, enable **Show Move for loops outside Plappy**. When you start a looping emote, sit or lie down, a small overlay lets you move and turn yourself with Simple Heels. Drag its background to reposition it. Close it to hide it for the current loop.
 
 ## Playing with others
@@ -55,6 +56,7 @@ People around you see the animation too, through the same sync plugins. If the g
 | `/plappy` | Opens or closes Plappy's window: the library, or while an animation plays whichever of library and control panel you had last |
 | `/plappy stop` | Ends what plays |
 | `/plappy move` | Opens the position controls for you and your partners |
+| `/plappy pose` | Opens the LivePose limb editor for your character |
 | `/plappy settings` | Opens the settings |
 
 ## Building

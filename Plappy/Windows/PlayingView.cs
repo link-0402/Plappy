@@ -259,6 +259,9 @@ internal sealed class PlayingView
 
     private static void DrawMove(PlayingState state, ref PlayingActions did)
     {
+        if (Chip.Draw("##live-pose", "LivePose", state.LivePose))
+            did.LivePose = true;
+        Ui.Tooltip("Pose your own hands and feet with Simple Heels.");
         if (state.MoveProblem is { } problem)
         {
             Ui.HintWrapped(problem);

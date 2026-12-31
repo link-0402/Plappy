@@ -14,14 +14,16 @@ internal sealed class PositionWindow : ToolWindow
 {
     private readonly Director director;
     private readonly PositionGizmo gizmo;
+    private readonly LivePosePanel pose;
+    private bool editPose;
     // Who it is on, whatever their place in the list is by now.
     private int key = int.MinValue;
     private int? sharedRun;
 
-    public PositionWindow(Director director) : base("Position###plappy-position")
+    public PositionWindow(Director director, LivePosePanel pose) : base("Position###plappy-position")
     {
-        (this.director, gizmo) = (director, new PositionGizmo(director));
-        Size = new Vector2(300, 210);
+        (this.director, gizmo, this.pose) = (director, new PositionGizmo(director), pose);
+        Size = new Vector2(330, 250);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
@@ -69,16 +71,62 @@ internal sealed class PositionWindow : ToolWindow
         }
     }
 
-    public override void OnClose() => gizmo.End();
+    public bool Posing => IsOpen && editPose;
+
+    public void ToggleMode(bool livePose)
+    {
+        if (IsOpen && livePose == editPose)
+            IsOpen = false;
+        else
+        {
+            SetMode(livePose);
+            IsOpen = true;
+        }
+    }
+
+    private void SetMode(bool livePose)
+    {
+        if (editPose == livePose)
+            return;
+        gizmo.End();
+        pose.End();
+        editPose = livePose;
+    }
+
+    public override void OnClose()
+    {
+        gizmo.End();
+        pose.End();
+        editPose = false;
+    }
 
     protected override void OnPostDraw()
     {
+        if (editPose)
+        {
+            if (IsCollapsed)
+                pose.End();
+            else
+                pose.Draw();
+            return;
+        }
         gizmo.Who = Who;
         gizmo.Draw();
     }
 
     protected override void DrawContent()
     {
+        if (ImGui.RadioButton("Placement", !editPose))
+            SetMode(false);
+        ImGui.SameLine();
+        if (ImGui.RadioButton("LivePose", editPose))
+            SetMode(true);
+        ImGui.Separator();
+        if (editPose)
+        {
+            pose.Controls();
+            return;
+        }
         if (director.MoveProblem is { } problem)
         {
             Notice.Draw(Severity.Info, problem);

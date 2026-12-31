@@ -216,5 +216,7 @@ Support.Run(ViewSwitchScenarios.Command);
 Support.Run(ViewSwitchScenarios.Again);
 Support.Run(ViewSwitchScenarios.Partner);
 Support.Run(ViewSwitchScenarios.Pictures);
+Support.Run(LivePoseLimbScenarios.Reach);
+Support.Run(LivePoseStackScenarios.Ownership);
 Support.Run(ChangelogScenarios.Releases);
 return Support.Finish();
