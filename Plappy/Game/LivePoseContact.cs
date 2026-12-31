@@ -10,6 +10,23 @@ namespace Plappy.Game;
 /// <summary>Object indices can be recycled. A click and every later frame belong to the same occupant.</summary>
 internal sealed record ContactActor(int Index, nint Address, ulong Id, string Name);
 
+internal sealed record FittedHand(LivePoseIdentity Owner, PoseRig Rig, LiveContactAnchor Anchor, LiveHandContact Hand)
+{
+    // Both clients fit a surface and a source pose sampled on the same frame. The rig is immutable;
+    // the reader reuses its model buffer, so take a copy before yielding to the mesh worker.
+    public static Task<FittedHand?> From(Task<LiveContactPick?> picking, LiveHandPose pose, string bone, CancellationToken token) =>
+        Fit(picking, pose with { Model = (MotionTransform[])pose.Model.Clone() }, bone, token);
+
+    private static async Task<FittedHand?> Fit(Task<LiveContactPick?> picking, LiveHandPose pose, string bone, CancellationToken token)
+    {
+        var pick = await picking.ConfigureAwait(false);
+        if (pick == null || token.IsCancellationRequested)
+            return null;
+        return await Task.Run(() => LiveHandContact.Create(pose.Rig, pose.Model, bone, pose.World, pick.Surface, pick.Frame) is { } fit
+            ? new FittedHand(pose.Identity, pose.Rig, pick.Anchor, fit) : null, token).ConfigureAwait(false);
+    }
+}
+
 internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton skeleton, HeelsPoseEditor editor,
     IObjectTable objects, ITargetManager targets, IClientState client, Director director, Cast cast, IPluginLog log)
 {
@@ -20,11 +37,10 @@ internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton
         public string? Lost { get; set; }
     }
 
-    private sealed record Fitted(LiveContactAnchor Anchor, LiveHandContact Hand, PoseRig Rig);
     private readonly Dictionary<string, Held> held = [];
     private readonly Dictionary<string, string> notices = [];
     private Selection? picking;
-    private Task<Fitted?>? fitting;
+    private Task<FittedHand?>? fitting;
     private CancellationTokenSource? cancel;
     private long nextBodyCheck;
     private long pickStarted;
@@ -38,6 +54,13 @@ internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton
     public string? HeldOn(string hand) => held.GetValueOrDefault(hand)?.Selection.Actor.Name;
     public bool OutOfReach(string hand) => held.GetValueOrDefault(hand) is { Reaching: false };
     public string? Notice(string hand) => notices.GetValueOrDefault(hand);
+
+    public HandSpot? Share(string hand) => held.TryGetValue(hand, out var item) && item.Lost == null &&
+        director.ContactRole(item.Selection.Actor) is { } role ? new HandSpot(role, item.Anchor.Triangle.Spot) : null;
+
+    public string? Sharing(string hand) => !director.Shared ? null : Share(hand) != null
+        ? "Other participants can follow this spot with a matching body or outfit."
+        : "Visible on your screen. Sharing needs compatible participants and a target in this animation.";
 
     public ContactActor? Self => Actor(objects.LocalPlayer, "Your body");
 
@@ -102,21 +125,7 @@ internal sealed class LivePoseContact(CharacterCapture capture, LivePoseSkeleton
         var exclude = pick.Actor.Index == 0 ? LimbBones.Names(owner.Rig, pick.Hand) : null;
         var token = cancel!.Token;
         var hit = pick.Body.Pick(pick.Actor.Index, origin, direction, exclude, token);
-        // The fit and ray use the same moment of the animation, even if a large outfit takes time to read.
-        var pose = owner with { Model = (MotionTransform[])owner.Model.Clone() };
-        fitting = Fit(hit, pose, pick.Hand, token);
-    }
-
-    private static async Task<Fitted?> Fit(Task<LiveContactPick?> hit, LiveHandPose pose, string hand, CancellationToken token)
-    {
-        var pick = await hit.ConfigureAwait(false);
-        if (pick == null || token.IsCancellationRequested)
-            return null;
-        return await Task.Run(() =>
-        {
-            var fit = LiveHandContact.Create(pose.Rig, pose.Model, hand, pose.World, pick.Surface, pick.Frame);
-            return fit == null ? null : new Fitted(pick.Anchor, fit, pose.Rig);
-        }, token).ConfigureAwait(false);
+        fitting = FittedHand.From(hit, owner, pick.Hand, token);
     }
 
     // Framework update, including while the window is closed. File/mesh refreshes stay outside the skeleton callback.

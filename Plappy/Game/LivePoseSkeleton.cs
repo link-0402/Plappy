@@ -1,5 +1,7 @@
 using System.Numerics;
 using Ape.Posing;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
@@ -17,15 +19,27 @@ internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3
 /// <summary>Model is borrowed until the next ReadPose. Copy it before handing it to a worker.</summary>
 internal readonly record struct LiveHandPose(LivePoseIdentity Identity, PoseRig Rig, MotionTransform[] Model, Matrix4x4 World);
 
-/// <summary>Reads the local player's drawn body skeleton for a LivePose drag. Framework thread only.</summary>
+/// <summary>Reads the drawn player for a LivePose edit or a shared contact. Framework thread only.</summary>
 internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
 {
+    private ContactActor? Remote { get; init; }
     private LivePoseIdentity cached;
     private string? selected;
     private int index;
     private LivePoseIdentity rigIdentity;
     private PoseRig? poseRig;
     private MotionTransform[] sampled = [];
+
+    public LivePoseSkeleton For(ContactActor actor) => new(objects) { Remote = actor };
+
+    internal static IPlayerCharacter? Player(IObjectTable objects, ContactActor? actor)
+    {
+        if (actor == null)
+            return objects.LocalPlayer is { ObjectIndex: 0, Address: not 0 } local ? local : null;
+        if (actor.Index <= 0 || actor.Index >= objects.Length || actor.Address == 0 || objects[actor.Index] is not IPlayerCharacter player)
+            return null;
+        return player.ObjectIndex == actor.Index && player.Address == actor.Address && player.GameObjectId == actor.Id ? player : null;
+    }
 
     public LivePosePoint? Read(string bone)
     {
@@ -70,7 +84,7 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         if (rigIdentity != identity)
         {
             rigIdentity = identity;
-            poseRig = ReadRig(pose->Skeleton, identity.Count);
+            poseRig = ReadRig(pose->Skeleton, identity.Count, Remote?.Name ?? "Local player");
             sampled = new MotionTransform[identity.Count];
         }
         if (poseRig == null)
@@ -84,7 +98,7 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
         return new LiveHandPose(identity, poseRig, sampled, world);
     }
 
-    private static PoseRig? ReadRig(hkaSkeleton* rig, int count)
+    private static PoseRig? ReadRig(hkaSkeleton* rig, int count, string label)
     {
         var bones = new RigBone[count];
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -97,17 +111,17 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
                 return null;
             bones[i] = new RigBone(name, parent, rest);
         }
-        return new PoseRig("Local player", [.. bones]);
+        return new PoseRig(label, [.. bones]);
     }
 
     private hkaPose* Find(out LivePoseIdentity identity, out Matrix4x4 world)
     {
         identity = default;
         world = default;
-        var local = objects.LocalPlayer;
-        if (local == null || local.Address == 0)
+        var player = Player(objects, Remote);
+        if (player == null || Remote != null && player.StatusFlags.HasFlag(StatusFlags.InCombat))
             return null;
-        var character = (Character*)local.Address;
+        var character = (Character*)player.Address;
         var drawn = character->GameObject.DrawObject == null ? null : character->GetCharacterBase();
         if (drawn == null || drawn->GetModelType() != CharacterBase.ModelType.Human)
             return null;
@@ -126,7 +140,7 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
             return null;
         world = Matrix4x4.CreateScale(root.Scale) * Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(root.Rotation)) * Matrix4x4.CreateTranslation(root.Position);
         var handle = body->SkeletonResourceHandle;
-        identity = new LivePoseIdentity(character->GameObject.ObjectIndex, local.GameObjectId, (nint)character, (nint)drawn, (nint)render, (nint)pose,
+        identity = new LivePoseIdentity(character->GameObject.ObjectIndex, player.GameObjectId, (nint)character, (nint)drawn, (nint)render, (nint)pose,
             (nint)rig, handle == null ? 0 : handle->Id, rig->Bones.Length);
         return pose;
     }

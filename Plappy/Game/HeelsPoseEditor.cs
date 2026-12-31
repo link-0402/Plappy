@@ -2,6 +2,8 @@ using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
@@ -20,6 +22,7 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
     private sealed record Gesture(Scope Scope, LivePoseStacks Stacks);
 
     private readonly ICallGateSubscriber<(int, int)> version = pi.GetIpcSubscriber<(int, int)>("LivePose.ApiVersion");
+    private readonly IDalamudPluginInterface plugin = pi;
     private readonly IObjectTable players = objects;
     private readonly IPluginLog pluginLog = log;
     private Binding? binding;
@@ -27,8 +30,14 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
     private long nextLook;
     private string? unavailable;
     private bool warned;
+    private ContactActor? Remote { get; init; }
+    private IPlayerCharacter? Player => LivePoseSkeleton.Player(players, Remote);
     private string? CombatProblem => players.LocalPlayer?.StatusFlags.HasFlag(StatusFlags.InCombat) == true
-        ? "Finish combat to adjust your LivePose." : null;
+        ? "Finish combat to adjust your LivePose." : Remote != null && Player?.StatusFlags.HasFlag(StatusFlags.InCombat) == true
+        ? "Waiting for your partner to finish combat." : null;
+
+    /// <summary>A separate transient layer for this participant. Only the local editor can modify authored stacks.</summary>
+    public HeelsPoseEditor For(ContactActor actor) => new(plugin, players, pluginLog) { Remote = actor };
 
     public string? Problem
     {
@@ -128,10 +137,12 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
         return new Unavailable(message);
     }
 
-    private unsafe Scope Current(bool editingTimeline = true)
+    private unsafe Scope Current(bool editingTimeline = true, bool attachIfMissing = false)
     {
-        if (players.LocalPlayer is not { ObjectIndex: 0 } player || player.Address == 0)
-            throw new Unavailable("Sign in on a character to use LivePose.");
+        if (Remote != null && editingTimeline)
+            throw new Unavailable("Pose edits are available on your own character.");
+        if (Player is not { } player)
+            throw new Unavailable(Remote == null ? "Sign in on a character to use LivePose." : "Waiting for your partner to appear.");
         if (!version.HasFunction)
         {
             binding = null;
@@ -163,6 +174,11 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
                 throw new Unavailable("Waiting for Heels LivePose.");
         }
         var cap = binding!.Capability(manager!, player.Address);
+        if (cap == null && Remote != null && attachIfMissing)
+        {
+            binding.Attach(player);
+            cap = binding.Capability(manager!, player.Address);
+        }
         if (cap == null || binding.Ready.GetValue(cap) is not true || binding.Skeleton.GetValue(cap) is not { } skeleton)
             throw new Unavailable("Heels LivePose is waiting for your character.");
         var global = (bool)binding.Cursed.GetValue(cap)!;
@@ -243,6 +259,31 @@ internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjec
 
         public object? Manager() => Service(manager);
         public object? FindService(Type type) => Service(manager.GetGenericMethodDefinition().MakeGenericMethod(type));
+
+        public void Attach(IPlayerCharacter player)
+        {
+            // The registration part of Heels' IPC SetPose. Attachment builds the actor's capabilities; Heels detaches
+            // them when the character is destroyed. Its timeline, authored poses and playback stay under Heels' control.
+            var assembly = manager.DeclaringType!.Assembly;
+            var posed = assembly.GetType("LivePose.FakePoseService", true)!;
+            var actors = assembly.GetType("LivePose.Entities.EntityActorManager", true)!;
+            var fake = FindService(posed) ?? throw new Unavailable("Waiting for the Heels pose service.");
+            var entities = FindService(actors) ?? throw new Unavailable("Waiting for the Heels actor service.");
+            var attach = actors.GetMethod("AttachActor", [typeof(IGameObject)])!;
+            var set = posed.GetMethod("SetPosed", [typeof(IGameObject), typeof(bool)])!;
+            var wasPosed = (bool)posed.GetMethod("IsPosed", [typeof(IGameObject)])!.Invoke(fake, [player])!;
+            try
+            {
+                if (!wasPosed)
+                    set.Invoke(fake, [player, true]);
+                attach.Invoke(entities, [player]);
+            }
+            finally
+            {
+                if (!wasPosed)
+                    set.Invoke(fake, [player, false]);
+            }
+        }
 
         public object? Capability(object service, nint address)
         {

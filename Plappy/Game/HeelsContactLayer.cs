@@ -12,7 +12,7 @@ internal sealed partial class HeelsPoseEditor
     public string? ContactProblem { get; private set; }
     public long ContactFrameAt { get; private set; }
 
-    /// <summary>On each fresh animation pose, solve after Heels has applied the local body's ordinary adjustments.</summary>
+    /// <summary>On each fresh animation pose, solve after Heels has applied this body's ordinary adjustments.</summary>
     public string? StartContact(Func<IReadOnlyDictionary<string, Quaternion>?> turns)
     {
         StopContact();
@@ -21,7 +21,7 @@ internal sealed partial class HeelsPoseEditor
         {
             if (CombatProblem is { } problem)
                 throw new Unavailable(problem);
-            var layer = new ContactLayer(this, Current(editingTimeline: false), turns);
+            var layer = new ContactLayer(this, Current(editingTimeline: false, attachIfMissing: true), turns);
             layer.Subscribe();
             contact = layer;
         });
@@ -36,7 +36,7 @@ internal sealed partial class HeelsPoseEditor
 
     /// <summary>
     /// Heels calls its transitive actions once per bone, after ordinary pose stacks on that bone. On the final bone of
-    /// the local body partial the solver sees the complete adjusted limb. Use the same ApplySnapshot Heels uses on the
+    /// the body partial the solver sees the complete adjusted limb. Use the same ApplySnapshot Heels uses on the
     /// current draw, in parent order, before its cache and attachments update. No contact data enters its saved pose.
     /// </summary>
     private sealed unsafe class ContactLayer
@@ -105,7 +105,7 @@ internal sealed partial class HeelsPoseEditor
 
         private hkaPose* BodyPose()
         {
-            if (owner.players.LocalPlayer is not { } player || player.Address != source.Actor || player.GameObjectId != source.Id)
+            if (owner.Player is not { } player || player.Address != source.Actor || player.GameObjectId != source.Id)
                 return null;
             var actor = (Character*)player.Address;
             if ((nint)actor->DrawObject != source.Draw)
@@ -129,7 +129,7 @@ internal sealed partial class HeelsPoseEditor
                 var now = owner.Current(editingTimeline: false);
                 if (now.Api != source.Api || now.Actor != source.Actor || now.Id != source.Id || now.Draw != source.Draw ||
                     !ReferenceEquals(now.Skeleton, source.Skeleton) || !ReferenceEquals(now.Capability, source.Capability))
-                    throw new Unavailable("The local character was redrawn. Place the hand again.");
+                    throw new Unavailable("The character was redrawn. Place the hand again.");
                 waiting = true;
                 register.Invoke(now.Capability, [visit]);
             }
@@ -145,7 +145,7 @@ internal sealed partial class HeelsPoseEditor
             {
                 var pose = BodyPose();
                 if (pose == null || (nint)pose != poseId || (nint)pose->Skeleton != rigId)
-                    throw new Unavailable("The local body skeleton changed. Place the hand again.");
+                    throw new Unavailable("The body skeleton changed. Place the hand again.");
                 owner.ContactFrameAt = Environment.TickCount64;
                 var turns = solve();
                 if (turns == null || owner.contact != this)

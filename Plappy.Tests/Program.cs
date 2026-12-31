@@ -219,6 +219,7 @@ Support.Run(ViewSwitchScenarios.Pictures);
 Support.Run(LivePoseLimbScenarios.Reach);
 Support.Run(LiveHandContactScenarios.Follow);
 Support.Run(ContactTriangleScenarios.Run);
+Support.Run(ContactPacketScenarios.Run);
 Support.Run(LivePoseStackScenarios.Ownership);
 Support.Run(ChangelogScenarios.Releases);
 return Support.Finish();

@@ -93,6 +93,8 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
         else if (contact.HeldOn(hand) is { } heldOn)
         {
             Ui.HintWrapped(contact.OutOfReach(hand) ? $"{heldOn} is out of reach. The hand will follow again when it can." : $"Holding contact with {heldOn}.");
+            if (contact.Sharing(hand) is { } sharing)
+                Ui.HintWrapped(sharing);
             if (ImGui.Button("Release hand"))
                 contact.Release(hand);
         }

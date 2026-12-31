@@ -1,4 +1,5 @@
 using System.Numerics;
+using Ape;
 using Ape.Posing;
 using Plappy.Sync;
 using static Plappy.Tests.Support;
@@ -20,7 +21,10 @@ internal static class ContactTriangleScenarios
         var surface = SurfaceBuilder.Build(subject);
         Same(1, surface.TriangleCount, "the reaching hand and a stretched face were dropped");
         var hit = surface.Raycast(new(.054f, .09f, 1), -Vector3.UnitZ, 2)!.Value;
-        var triangle = ContactTriangle.Bind(subject, surface, hit, b => rest[b])!;
+        BodyMesh Mesh(int first, int count) => new("", null, "", Cover.Skin, 0, vertices.Length, first, count);
+        BodyMesh[] meshes = [Mesh(0, 6), Mesh(6, 3)];
+        var triangle = ContactTriangle.Bind(subject, surface, hit, meshes, b => rest[b])!;
+        Same(0, triangle.Spot.Triangle, "the wire ordinal starts at the picked mesh");
         Check(triangle.DependsOn(new HashSet<string> { "body" }), "a secondary weight on one corner makes the surface depend on that bone");
         Check(!triangle.DependsOn(subject.Exclude!), "influences on other triangles do not affect the picked spot");
         var start = triangle.At(rest, subject.World)!.Value;
@@ -40,8 +44,44 @@ internal static class ContactTriangleScenarios
         Near(1, Vector3.Dot(bent.Normal, Vector3.TransformNormal(Vector3.Normalize(Vector3.Cross(q, r)), turn)), .00001f,
             "the outward patch direction tilts with the deformed triangle");
         Near(0, Vector3.Dot(bent.Normal, bent.Tangent), .00001f, "the carried tangent stays in the contact plane");
+
+        // The partner has a different object index, pose, world transform, mesh order and bone table.
+        Matrix4x4[] peerRest = [rest[1], rest[2], rest[0]];
+        Matrix4x4[] peerPose = [moved[1], moved[2], moved[0]];
+        ushort[] peerBones = [.. skin.SkinBones.Select(b => (ushort)((b + 2) % 3))];
+        int[] reordered = [.. skin.Triangles[6..], .. skin.Triangles[..6]];
+        BodyMesh[] peerMeshes = [Mesh(0, 3), Mesh(3, 6)];
+        ContactTriangle? Resolve(SurfaceSpot spot, Vector3[] points, byte[] weights, Matrix4x4[] bind)
+        {
+            var otherSkin = new ContactSkin(["bend", "hand", "body"], bind, points, skin.Normals, 2, peerBones, weights, reordered, skin.Hair);
+            var other = new ContactBody(91, otherSkin, peerPose, turn, subject.Exclude);
+            var source = ContactTriangle.FindSource(otherSkin, spot, peerMeshes, b => bind[b]);
+            return ContactTriangle.Resolve(other, SurfaceBuilder.Build(other), spot, source, b => bind[b]);
+        }
+        var spot = triangle.Spot;
+        var received = Resolve(spot, vertices, skin.SkinWeights, peerRest)!;
+        Same(spot, received.Spot, "the peer resolves the same surface descriptor on its own rig");
+        Near(0, Vector3.Distance(bent.Point, received.At(peerPose, turn)!.Value.Point), .00001f,
+            "both clients evaluate the same clicked spot as their target bends");
+        var changed = (Vector3[])vertices.Clone();
+        changed[0] += Vector3.UnitZ * .001f;
+        Check(Resolve(spot, changed, skin.SkinWeights, peerRest) == null, "different rest geometry at the same ordinal cannot take the hand");
+        var otherWeights = (byte[])skin.SkinWeights.Clone();
+        otherWeights[8]--;
+        otherWeights[9]++;
+        Check(Resolve(spot, vertices, otherWeights, peerRest) == null, "different skin weights do not bind");
+        var otherBind = (Matrix4x4[])peerRest.Clone();
+        otherBind[0].M41 += .01f;
+        Check(Resolve(spot, vertices, skin.SkinWeights, otherBind) == null, "different bone bindings do not bind");
+        Check(Resolve(spot with { B = ushort.MaxValue, C = 1 }, vertices, skin.SkinWeights, peerRest) == null, "an off-triangle point cannot bind");
+        Check(Resolve(spot with { Triangle = int.MaxValue }, vertices, skin.SkinWeights, peerRest) == null, "an unknown mesh ordinal cannot bind");
         Check(triangle.At(moved, Matrix4x4.CreateScale(0)) == null, "collapsed triangle releases the contact frame");
         moved[1] = default;
         Check(triangle.At(moved, turn) == null, "missing main bone releases the contact frame");
+        var hidden = subject with { Pose = moved };
+        var match = ContactTriangle.FindSource(skin, spot, meshes, b => rest[b]);
+        Same(2, match, "a temporarily missing pose bone still has a matching mesh triangle");
+        Check(ContactTriangle.Resolve(hidden, SurfaceBuilder.Build(hidden), spot, match, b => rest[b]) == null,
+            "a triangle absent from the current pose cannot start a fit");
     }
 }

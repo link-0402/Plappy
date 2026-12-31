@@ -42,6 +42,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PositionWindow position;
     private readonly HeelsPoseEditor poseEditor;
     private readonly LivePoseContact handContact;
+    private readonly SharedHandContact sharedHands;
     private readonly PlayingControl playing;
     private readonly BridgeTools? bridge;
 
@@ -83,7 +84,9 @@ public sealed class Plugin : IDalamudPlugin
             new PresetEditor(presets, cast, penumbra, glamourer, sizes, () => objects.LocalPlayer?.Name.TextValue));
         poseEditor = new HeelsPoseEditor(pi, objects, log);
         var skeleton = new LivePoseSkeleton(objects);
-        handContact = new LivePoseContact(new Ape.Game.CharacterCapture(pi, data, log), skeleton, poseEditor, objects, targets, client, director, cast, log);
+        var capture = new Ape.Game.CharacterCapture(pi, data, log);
+        handContact = new LivePoseContact(capture, skeleton, poseEditor, objects, targets, client, director, cast, log);
+        sharedHands = new SharedHandContact(capture, director, handContact, skeleton, poseEditor, log);
         position = new PositionWindow(director, new LivePosePanel(poseEditor, skeleton, handContact, () => client.IsGPosing));
         var changelog = new ChangelogWindow();
         var control = new QueueControl(queue, playlists, store, director);
@@ -158,6 +161,7 @@ public sealed class Plugin : IDalamudPlugin
             director.ObserveMoveLoop();
             director.Tick();
             handContact.Tick();
+            sharedHands.Tick();
             queue.Tick();
             wires.Tick();
             job.Tick();
@@ -182,6 +186,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi -= playing.Toggle;
         pi.UiBuilder.OpenConfigUi -= settings.Toggle;
         host.Draw -= windows.Draw;
+        sharedHands.Stop();
         handContact.Stop();
         if (poseEditor.End() is { } problem)
             log.Warning("Finishing the active LivePose edit: {Problem}", problem);
