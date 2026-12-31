@@ -323,6 +323,9 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
         if (member.Copies)
         {
             penumbra.SetParent(index, penumbra.ParentOf(from) is >= 0 and var parent ? parent : from);
+            // The spawner's second copy made this actor its own parent in Customize+ too.
+            if (!sizes.FollowPlayer(index))
+                Missed(member, "your body sizes (Customize+)");
             return null;
         }
         // Whatever is assigned to it would be assigned to that one.
@@ -545,20 +548,17 @@ internal sealed unsafe class Cast(Configuration config, PresetBook presets, Part
 
     /// <summary>
     /// Makes a copy someone of their own: files or a design for the partner alone would otherwise go on who it was copied from as well. By the
-    /// name it was spawned with it gets their look back: the files it is drawn with, their Glamourer state and their Customize+ profile. The
-    /// caller draws it again. Its collection, or null when that didn't work.
+    /// name it was spawned with it gets their files and Glamourer state back. Keep the separate Customize+ link to the player.
+    /// A temporary profile on a linked actor would replace the player's own. The caller draws it again.
     /// </summary>
     private Guid? Untie(Member member)
     {
         var state = glamourer.State(member.Index);
-        var profile = sizes.Read(member.Index);
         if (penumbra.CopyOf(member.Index, member.Name, true, member.Wardrobe is { IsCompletedSuccessfully: true } read ? read.Result : null) is not { } collection)
             return null;
         (member.Collection, member.Looked) = (collection, true);
         if (state != null)
             glamourer.Put(member.Index, state);
-        if (profile != null)
-            member.Profile = sizes.Put(member.Index, profile);
         return collection;
     }
 

@@ -471,10 +471,10 @@ internal sealed class GlamourerLink(IDalamudPluginInterface pi, IPluginLog log)
     }
 }
 
-/// <summary>Customize+'s profiles, for a spawned partner: read from the list or whoever they are copied from, and put on them as one it never saves.</summary>
+/// <summary>Customize+ tracks copies separately from Penumbra. Only presets and MCDF actors need temporary profiles.</summary>
 internal sealed class SizesLink(IDalamudPluginInterface pi, IPluginLog log)
 {
-    private readonly ICallGateSubscriber<ushort, (int, Guid?)> active = pi.GetIpcSubscriber<ushort, (int, Guid?)>("CustomizePlus.Profile.GetActiveProfileIdOnCharacter");
+    private readonly ICallGateSubscriber<int, int, int> parent = pi.GetIpcSubscriber<int, int, int>("CustomizePlus.GameState.SetCutsceneParentIndex");
     private readonly ICallGateSubscriber<IList<(Guid, string, string, List<(string, ushort, byte, ushort)>, int, bool)>> list =
         pi.GetIpcSubscriber<IList<(Guid, string, string, List<(string, ushort, byte, ushort)>, int, bool)>>("CustomizePlus.Profile.GetList");
     private readonly ICallGateSubscriber<Guid, (int, string?)> read = pi.GetIpcSubscriber<Guid, (int, string?)>("CustomizePlus.Profile.GetByUniqueId");
@@ -485,8 +485,8 @@ internal sealed class SizesLink(IDalamudPluginInterface pi, IPluginLog log)
     public List<(Guid Id, string Name)> Profiles() =>
         Call(() => list.InvokeFunc().Select(profile => (profile.Item1, profile.Item2)).OrderBy(profile => profile.Item2, StringComparer.OrdinalIgnoreCase).ToList(), []);
 
-    /// <summary>The profile on an actor; null for none.</summary>
-    public string? Read(int index) => Call(() => active.InvokeFunc((ushort)index) is (0, { } id) ? Read(id) : null, null);
+    /// <summary>Index zero is the local player even when the source of the copy is their GPose actor.</summary>
+    public bool FollowPlayer(int index) => !parent.HasFunction || Call(() => parent.InvokeFunc(index, 0) == 0, false);
 
     /// <summary>One of the user's profiles; null when it is gone.</summary>
     public string? Read(Guid profile) => Call(() => read.InvokeFunc(profile) is (0, { Length: > 0 } found) ? found : null, null);
