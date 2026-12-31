@@ -41,11 +41,12 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SettingsWindow settings;
     private readonly PositionWindow position;
     private readonly HeelsPoseEditor poseEditor;
+    private readonly LivePoseContact handContact;
     private readonly PlayingControl playing;
     private readonly BridgeTools? bridge;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework, IClientState client, IObjectTable objects, IDataManager data, IGameInteropProvider interop,
-        IGamepadState gamepad, ITextureProvider textures, ITextureReadbackProvider readback, IGameGui gui,
+        IGamepadState gamepad, ITextureProvider textures, ITextureReadbackProvider readback, IGameGui gui, ITargetManager targets,
         ICondition conditions, INotificationManager notifications, IPluginLog log)
     {
         (this.pi, this.commands, this.framework, this.notifications, this.log) = (pi, commands, framework, notifications, log);
@@ -81,7 +82,9 @@ public sealed class Plugin : IDalamudPlugin
         settings = new SettingsWindow(config, Save, mods.Changed, () => mods.Folders, glamourer, slappy, heels,
             new PresetEditor(presets, cast, penumbra, glamourer, sizes, () => objects.LocalPlayer?.Name.TextValue));
         poseEditor = new HeelsPoseEditor(pi, objects, log);
-        position = new PositionWindow(director, new LivePosePanel(poseEditor, new LivePoseSkeleton(objects), () => client.IsGPosing));
+        var skeleton = new LivePoseSkeleton(objects);
+        handContact = new LivePoseContact(new Ape.Game.CharacterCapture(pi, data, log), skeleton, poseEditor, objects, targets, client, director, cast, log);
+        position = new PositionWindow(director, new LivePosePanel(poseEditor, skeleton, handContact, () => client.IsGPosing));
         var changelog = new ChangelogWindow();
         var control = new QueueControl(queue, playlists, store, director);
         var panel = new SlappyPanel(director, slappy);
@@ -154,6 +157,7 @@ public sealed class Plugin : IDalamudPlugin
             mods.Tick();
             director.ObserveMoveLoop();
             director.Tick();
+            handContact.Tick();
             queue.Tick();
             wires.Tick();
             job.Tick();
@@ -178,6 +182,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi -= playing.Toggle;
         pi.UiBuilder.OpenConfigUi -= settings.Toggle;
         host.Draw -= windows.Draw;
+        handContact.Stop();
         if (poseEditor.End() is { } problem)
             log.Warning("Finishing the active LivePose edit: {Problem}", problem);
         windows.RemoveAllWindows();

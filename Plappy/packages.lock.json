@@ -37,6 +37,12 @@
       "ape": {
         "type": "Project"
       },
+      "ape.game": {
+        "type": "Project",
+        "dependencies": {
+          "Ape": "[0.1.0, )"
+        }
+      },
       "linkui": {
         "type": "Project"
       }

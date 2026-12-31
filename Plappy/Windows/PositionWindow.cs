@@ -89,14 +89,14 @@ internal sealed class PositionWindow : ToolWindow
         if (editPose == livePose)
             return;
         gizmo.End();
-        pose.End();
+        pose.Leave();
         editPose = livePose;
     }
 
     public override void OnClose()
     {
         gizmo.End();
-        pose.End();
+        pose.Leave();
         editPose = false;
     }
 
@@ -105,9 +105,9 @@ internal sealed class PositionWindow : ToolWindow
         if (editPose)
         {
             if (IsCollapsed)
-                pose.End();
+                pose.Leave();
             else
-                pose.Draw();
+                pose.Overlay();
             return;
         }
         gizmo.Who = Who;

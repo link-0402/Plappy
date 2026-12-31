@@ -9,7 +9,7 @@ using Plappy.Windows.Fancy;
 
 namespace Plappy.Windows;
 
-internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton skeleton, Func<bool> inGPose)
+internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton skeleton, LivePoseContact contact, Func<bool> inGPose)
     : WorldGizmo(0x504D, "##plappy-pose-gizmo", ImGuizmoOperation.Translate)
 {
     private static readonly (string Label, string Bone)[] Limbs =
@@ -23,12 +23,15 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
     private Matrix4x4 inverseRoot;
     private LivePoseLimb? gesture;
     private string? problem, feedback;
+    private ContactActor? partner;
+    private double lastScroll = double.NegativeInfinity;
 
     public void Controls()
     {
         problem = inGPose() ? "Leave GPose to adjust your live character." : editor.Problem;
         if (problem != null)
         {
+            contact.CancelPick();
             point = null;
             Notice.Draw(Severity.Info, problem);
             return;
@@ -39,12 +42,20 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             for (var i = 0; i < Limbs.Length; i++)
                 if (ImGui.Selectable(Limbs[i].Label, i == selected) && i != selected)
                 {
-                    End();
+                    Leave();
                     (selected, feedback, bend, centimetres) = (i, null, 0, Vector3.Zero);
                 }
             ImGui.EndCombo();
         }
         point = skeleton.Read(Limbs[selected].Bone);
+        var hand = Limbs[selected].Bone;
+        if (hand is PinChains.HandL or PinChains.HandR)
+        {
+            DrawContact(hand);
+            if (contact.Picking || contact.HeldOn(hand) != null)
+                return;
+            ImGui.Separator();
+        }
         Ui.HintWrapped("Drag the arrows on your character to move the selected limb.");
         using (Ui.Disabled(!editor.CanUndo))
             if (ImGui.Button("Undo pose edit"))
@@ -69,9 +80,88 @@ internal sealed class LivePosePanel(HeelsPoseEditor editor, LivePoseSkeleton ske
             Notice.Draw(Severity.Warning, feedback);
     }
 
+    private void DrawContact(string hand)
+    {
+        if (contact.Picking)
+        {
+            var name = contact.PickingName == "Your body" ? "your body" : contact.PickingName;
+            Ui.HintWrapped(contact.Working ? "Fitting the palm and fingers to the surface." : contact.CanClick
+                ? $"Click the spot on {name} where the palm should rest." : $"Reading the drawn surface of {name}.");
+            if (ImGui.Button("Cancel placement"))
+                contact.CancelPick();
+        }
+        else if (contact.HeldOn(hand) is { } heldOn)
+        {
+            Ui.HintWrapped(contact.OutOfReach(hand) ? $"{heldOn} is out of reach. The hand will follow again when it can." : $"Holding contact with {heldOn}.");
+            if (ImGui.Button("Release hand"))
+                contact.Release(hand);
+        }
+        else
+        {
+            var self = contact.Self;
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.BeginCombo("##contact-body", partner?.Name ?? "Your body"))
+            {
+                if (ImGui.Selectable("Your body", partner == null))
+                    partner = null;
+                foreach (var actor in contact.Partners())
+                    if (ImGui.Selectable($"{actor.Name}##contact-{actor.Index}", partner == actor))
+                        partner = actor;
+                ImGui.EndCombo();
+            }
+            Ui.Tooltip("Choose yourself, a partner in Plappy, or the character you have targeted.");
+            var target = partner ?? self;
+            using (Ui.Disabled(point == null || target == null || !contact.Present(target)))
+                if (ImGui.Button("Place hand on body") && target != null)
+                {
+                    End();
+                    feedback = null;
+                    contact.BeginPick(hand, target);
+                }
+        }
+        if (contact.Notice(hand) is { } notice)
+            Notice.Draw(Severity.Info, notice);
+    }
+
+    public void Overlay()
+    {
+        if (!contact.Picking)
+        {
+            Draw();
+            return;
+        }
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            contact.CancelPick();
+            return;
+        }
+        if (!contact.CanClick || ImGui.IsAnyItemActive() || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) ||
+            ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+            return;
+        var viewport = ImGui.GetMainViewport();
+        var mouse = ImGui.GetMousePos();
+        if (!ImGui.IsMouseHoveringRect(viewport.Pos, viewport.Pos + viewport.Size, false))
+            return;
+        if (ImGui.GetIO().MouseWheel != 0)
+            lastScroll = ImGui.GetTime();
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle) ||
+            ImGui.GetTime() - lastScroll < .2)
+            return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        ImGui.SetNextFrameWantCaptureMouse(true);
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left) && GameCamera.Ray(mouse, viewport.Pos, viewport.Size) is { } ray)
+            contact.Click(ray.Origin, ray.Direction);
+    }
+
+    public void Leave()
+    {
+        End();
+        contact.CancelPick();
+    }
+
     protected override Matrix4x4? Target()
     {
-        if (problem != null || point is not { } current)
+        if (problem != null || contact.Picking || contact.HeldOn(Limbs[selected].Bone) != null || point is not { } current)
             return null;
         if (gesture != null && current.Identity != origin.Identity)
         {

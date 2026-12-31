@@ -11,7 +11,7 @@ using Plappy.Sync;
 namespace Plappy.Game;
 
 /// <summary>Edits the local player's live stacks. The public SetPose gate replaces the whole character, including playback and minions.</summary>
-internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable objects, IPluginLog log)
+internal sealed partial class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable objects, IPluginLog log)
 {
     private sealed class Unavailable(string message) : Exception(message);
 
@@ -20,12 +20,14 @@ internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable o
     private sealed record Gesture(Scope Scope, LivePoseStacks Stacks);
 
     private readonly ICallGateSubscriber<(int, int)> version = pi.GetIpcSubscriber<(int, int)>("LivePose.ApiVersion");
+    private readonly IObjectTable players = objects;
+    private readonly IPluginLog pluginLog = log;
     private Binding? binding;
     private Gesture? moving, undo;
     private long nextLook;
     private string? unavailable;
     private bool warned;
-    private string? CombatProblem => objects.LocalPlayer?.StatusFlags.HasFlag(StatusFlags.InCombat) == true
+    private string? CombatProblem => players.LocalPlayer?.StatusFlags.HasFlag(StatusFlags.InCombat) == true
         ? "Finish combat to adjust your LivePose." : null;
 
     public string? Problem
@@ -126,9 +128,9 @@ internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable o
         return new Unavailable(message);
     }
 
-    private unsafe Scope Current()
+    private unsafe Scope Current(bool editingTimeline = true)
     {
-        if (objects.LocalPlayer is not { ObjectIndex: 0 } player || player.Address == 0)
+        if (players.LocalPlayer is not { ObjectIndex: 0 } player || player.Address == 0)
             throw new Unavailable("Sign in on a character to use LivePose.");
         if (!version.HasFunction)
         {
@@ -165,7 +167,7 @@ internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable o
             throw new Unavailable("Heels LivePose is waiting for your character.");
         var global = (bool)binding.Cursed.GetValue(cap)!;
         var timelines = (character->Timeline.TimelineSequencer.GetSlotTimeline(0u), character->Timeline.TimelineSequencer.GetSlotTimeline(1u));
-        if (!global && (timelines == default || timelines != ((ushort, ushort))binding.Timelines.GetValue(cap)!))
+        if (editingTimeline && !global && (timelines == default || timelines != ((ushort, ushort))binding.Timelines.GetValue(cap)!))
             throw new Unavailable("Waiting for LivePose to read this animation.");
         return new Scope(binding, player.Address, player.GameObjectId, draw, skeleton, cap, binding.Pose.GetValue(cap)!, global ? default : timelines, global);
     }
@@ -177,7 +179,7 @@ internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable o
         catch (Exception ex)
         {
             if (!warned)
-                log.Warning(ex, "Heels LivePose could not edit the local pose.");
+                pluginLog.Warning(ex, "Heels LivePose could not edit the local pose.");
             warned = true;
             return "Plappy could not access this version of Heels LivePose.";
         }
@@ -240,6 +242,7 @@ internal sealed class HeelsPoseEditor(IDalamudPluginInterface pi, IObjectTable o
         }
 
         public object? Manager() => Service(manager);
+        public object? FindService(Type type) => Service(manager.GetGenericMethodDefinition().MakeGenericMethod(type));
 
         public object? Capability(object service, nint address)
         {

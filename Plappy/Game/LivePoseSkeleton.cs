@@ -14,12 +14,18 @@ internal readonly record struct LivePoseIdentity(ushort Index, ulong ObjectId, n
 
 internal readonly record struct LivePosePoint(LivePoseIdentity Identity, Vector3 Position, Matrix4x4 World);
 
+/// <summary>Model is borrowed until the next ReadPose. Copy it before handing it to a worker.</summary>
+internal readonly record struct LiveHandPose(LivePoseIdentity Identity, PoseRig Rig, MotionTransform[] Model, Matrix4x4 World);
+
 /// <summary>Reads the local player's drawn body skeleton for a LivePose drag. Framework thread only.</summary>
 internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
 {
     private LivePoseIdentity cached;
     private string? selected;
     private int index;
+    private LivePoseIdentity rigIdentity;
+    private PoseRig? poseRig;
+    private MotionTransform[] sampled = [];
 
     public LivePosePoint? Read(string bone)
     {
@@ -48,21 +54,50 @@ internal sealed unsafe class LivePoseSkeleton(IObjectTable objects)
 
     public LivePoseLimb? Capture(string bone, LivePoseIdentity expected)
     {
-        var pose = Find(out var identity, out _);
-        if (pose == null || identity != expected)
+        if (ReadPose() is not { } pose || pose.Identity != expected)
+            return null;
+        return LivePoseLimb.Create(pose.Rig, (MotionTransform[])pose.Model.Clone(), bone);
+    }
+
+    public LiveHandPose? ReadPose()
+    {
+        var pose = Find(out var identity, out var world);
+        if (pose == null)
             return null;
         var model = Models(pose, identity.Count);
         if (model == null)
             return null;
-        var rig = pose->Skeleton;
-        var bones = new RigBone[identity.Count];
-        var start = new MotionTransform[bones.Length];
-        for (var i = 0; i < bones.Length; i++)
+        if (rigIdentity != identity)
         {
-            bones[i] = new RigBone(rig->Bones[i].Name.String ?? string.Empty, rig->ParentIndices[i], Transform(rig->ReferencePose[i]));
-            start[i] = Transform(model[i]);
+            rigIdentity = identity;
+            poseRig = ReadRig(pose->Skeleton, identity.Count);
+            sampled = new MotionTransform[identity.Count];
         }
-        return LivePoseLimb.Create(new PoseRig("Local player", [.. bones]), start, bone);
+        if (poseRig == null)
+            return null;
+        for (var i = 0; i < sampled.Length; i++)
+        {
+            sampled[i] = Transform(model[i]);
+            if (!LivePoseLimb.Valid(sampled[i]))
+                return null;
+        }
+        return new LiveHandPose(identity, poseRig, sampled, world);
+    }
+
+    private static PoseRig? ReadRig(hkaSkeleton* rig, int count)
+    {
+        var bones = new RigBone[count];
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < count; i++)
+        {
+            var name = rig->Bones[i].Name.String;
+            var parent = rig->ParentIndices[i];
+            var rest = Transform(rig->ReferencePose[i]);
+            if (string.IsNullOrEmpty(name) || !names.Add(name) || parent < -1 || parent >= i || !LivePoseLimb.Valid(rest))
+                return null;
+            bones[i] = new RigBone(name, parent, rest);
+        }
+        return new PoseRig("Local player", [.. bones]);
     }
 
     private hkaPose* Find(out LivePoseIdentity identity, out Matrix4x4 world)
