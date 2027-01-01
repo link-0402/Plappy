@@ -13,6 +13,13 @@ internal static class Changelog
 {
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
+        new("1.1.4",
+        [
+            Highlight("Partners stay in place when you switch chair animations or a character redraws."),
+            Entry("Plappy keeps your previous preview if saving a replacement fails. Deleting an animation keeps any preview that other animations still use."),
+            Entry("Resetting roles while the mod scan is unavailable keeps your saved placements and poses."),
+            Entry("Playlist countdowns now show the last second until the wait ends."),
+        ]),
         new("1.1.3",
         [
             Highlight("LivePose opens in Reach. Drag or rotate hands and feet, or select a joint on the Bones overlay to rotate it."),
